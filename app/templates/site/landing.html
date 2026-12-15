@@ -1,0 +1,119 @@
+{% from "site/_scenes.html" import scene %}<!doctype html>
+<html lang="{{ lang }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ settings.brand_name }} — {{ T.title }}</title>
+<meta name="description" content="{{ T.meta }}"><meta property="og:title" content="{{ settings.brand_name }} — {{ T.title }}">
+<meta property="og:description" content="{{ T.meta }}"><meta property="og:type" content="website"><meta name="theme-color" content="#05070d">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23ff3b5c'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/landing.css"></head>
+<body>
+<header class="nav" id="nav"><div class="wrap navin">
+<a class="logo" href="/"><i class="rec"></i>{{ settings.brand_name }}</a>
+<nav class="links"><a href="#features">{{ T.nav_features }}</a><a href="#security">{{ T.nav_security }}</a><a href="#ai">{{ T.nav_ai }}</a><a href="#pricing">{{ T.nav_pricing }}</a><a href="#faq">{{ T.nav_faq }}</a></nav>
+<div class="navr"><div class="lang"><a href="?lang=ru" class="{{ 'on' if lang == 'ru' }}">RU</a><a href="?lang=uz" class="{{ 'on' if lang == 'uz' }}">UZ</a></div>
+{% if me %}<a class="btn" href="{{ '/admin' if me.role == 'superadmin' else '/app' }}">{{ T.cabinet }}</a>
+{% else %}<a class="ghost" href="/login">{{ T.login }}</a><a class="btn" href="/register">{{ T.start }}</a>{% endif %}</div></div></header>
+
+<section class="hero"><div class="glow g1"></div><div class="glow g2"></div><div class="gridbg"></div>
+<div class="wrap heroin">
+<div class="htext">
+<span class="badge"><i class="rec"></i>{{ T.badge }}</span>
+<h1><span class="reveal-word">{{ T.h1a }}</span> <span class="grad">{{ T.h1b }}</span><small>{{ T.h1c }}</small></h1>
+<p class="lead">{{ T.lead }}</p>
+<div class="ctas"><a class="btn big" href="/register">{{ T.cta_main }} <span>→</span></a><a class="ghost big" href="#how">▶ {{ T.cta_demo }}</a></div>
+<p class="note">✓ {{ T.cta_sub }}</p></div>
+
+<div class="hvis">
+<div class="screen"><div class="bar"><i></i><i></i><i></i><span>{{ settings.public_url.replace('https://','').replace('http://','') }}/app</span></div>
+<div class="sgrid">{% set kinds = ['corridor','parking','warehouse','door'] %}
+{% for i in range(12) %}<div class="cam {{ 'down' if i == 5 }}">{{ scene(kinds[i % 4], i) }}<span class="ts">CAM {{ '%02d'|format(i+1) }} · <b class="clock">00:00:00</b></span><span class="live"><i></i>{{ 'REC' }}</span>
+{% if i == 5 %}<span class="offl">{{ T.offline }}</span>{% endif %}{% if i == 2 %}<span class="aibox"></span>{% endif %}</div>{% endfor %}</div></div>
+<div class="phone"><div class="notch"></div><div class="tghead"><i class="rec"></i><div><b>{{ settings.brand_name }} Bot</b><small>online</small></div></div>
+<div class="msgs">
+<div class="msg m1"><b>🔴 {{ T.tg_alert1 }}</b><br>📷 Склад · Вход 2<br>🌐 10.0.4.21:554</div>
+<div class="msg m2 bad"><b>🚨 {{ T.tg_alert2 }}</b><br>📷 Офис · Ресепшн<br>🌐 <code>185.220.101.4</code> 🇩🇪<br>💻 Windows 10 · Chrome 131<br>🔁 7 / 5 мин</div>
+<div class="msg m3"><b>🤖 {{ T.tg_alert4 }}</b><br>📷 Парковка 3</div>
+<div class="msg m4 ok"><b>✅ {{ T.tg_alert3 }}</b><br>📷 Склад · Вход 2</div>
+</div></div></div></div>
+
+<div class="wrap stats">
+<div class="stat"><b data-count="400">0</b><span>+ {{ T.stat1 }}</span></div>
+<div class="stat"><b data-count="30">0</b><span>{{ 'сек' if lang == 'ru' else 'soniya' }} · {{ T.stat2 }}</span></div>
+<div class="stat"><b data-count="5">0</b><span>{{ 'сек' if lang == 'ru' else 'soniya' }} · {{ T.stat3 }}</span></div>
+<div class="stat"><b data-count="14">0</b><span>{{ 'дней' if lang == 'ru' else 'kun' }} · {{ T.stat4 }}</span></div></div></section>
+
+<section class="marq"><p>{{ T.compat }}</p><div class="track"><div>
+{% for _ in range(2) %}{% for b in ['HIKVISION','DAHUA','UNIVIEW','REOLINK','TP-LINK','EZVIZ','AXIS','TIANDY','IMOU','HIWATCH','TRASSIR','MILESIGHT','ONVIF','RTSP'] %}<span>{{ b }}</span>{% endfor %}{% endfor %}</div></div></section>
+
+<section id="features" class="sec"><div class="wrap">
+<div class="head rv"><h2>{{ T.f_title }}</h2><p>{{ T.f_sub }}</p></div>
+<div class="bento">
+<div class="card wide rv"><div class="ico">📡</div><h3>{{ T.f1t }}</h3><p>{{ T.f1d }}</p>
+<div class="pulse">{% for i in range(24) %}<i class="{{ 'off' if i in [7, 15] else '' }}" style="animation-delay:{{ i * 0.08 }}s"></i>{% endfor %}</div></div>
+<div class="card rv"><div class="ico">🛡</div><h3>{{ T.f2t }}</h3><p>{{ T.f2d }}</p></div>
+<div class="card rv"><div class="ico">🤖</div><h3>{{ T.f3t }}</h3><p>{{ T.f3d }}</p></div>
+<div class="card rv"><div class="ico">🔴</div><h3>{{ T.f4t }}</h3><p>{{ T.f4d }}</p></div>
+<div class="card rv"><div class="ico">✈️</div><h3>{{ T.f5t }}</h3><p>{{ T.f5d }}</p></div>
+<div class="card rv"><div class="ico">🏠</div><h3>{{ T.f6t }}</h3><p>{{ T.f6d }}</p></div>
+<div class="card rv"><div class="ico">👁</div><h3>{{ T.f7t }}</h3><p>{{ T.f7d }}</p></div>
+<div class="card full rv"><div class="ico">🏢</div><h3>{{ T.f8t }}</h3><p>{{ T.f8d }}</p>
+<div class="tree"><span>🏢 Юнусабад <b>64</b></span><span>🏢 Чиланзар <b>128</b></span><span>🏭 Склад <b>32</b></span><span>🏪 Магазин 7 <b>16</b></span></div></div>
+</div></div></section>
+
+<section id="security" class="sec split"><div class="wrap two">
+<div class="rv"><span class="kick">{{ T.sec_kicker }}</span><h2>{{ T.sec_title }}</h2><p class="lg">{{ T.sec_text }}</p>
+<ul class="checks"><li>{{ T.sec_l1 }}</li><li>{{ T.sec_l2 }}</li><li>{{ T.sec_l3 }}</li><li>{{ T.sec_l4 }}</li></ul></div>
+<div class="alertcard rv"><div class="ah"><span class="sev">CRITICAL</span><span>{{ 'только что' if lang == 'ru' else 'hozirgina' }}</span></div>
+<h3>🚨 {{ T.tg_alert2 }}</h3>
+<dl><dt>📷 {{ 'Камера' if lang == 'ru' else 'Kamera' }}</dt><dd>Ресепшн · Офис Юнусабад</dd>
+<dt>🌐 IP</dt><dd><code>185.220.101.4</code></dd><dt>📍 {{ 'Место' if lang == 'ru' else 'Joy' }}</dt><dd>Германия, Франкфурт</dd>
+<dt>🏢 {{ 'Провайдер' if lang == 'ru' else 'Provayder' }}</dt><dd>Hosting / VPN 🕵️</dd><dt>💻 {{ 'Устройство' if lang == 'ru' else 'Qurilma' }}</dt><dd>ПК · Windows 10</dd>
+<dt>🧭 {{ 'Браузер' if lang == 'ru' else 'Brauzer' }}</dt><dd>Chrome 131</dd><dt>👤 Login</dt><dd><code>admin</code></dd><dt>🔁</dt><dd>7 / 5 мин</dd></dl>
+<div class="map"><i style="left:52%;top:30%"></i><i style="left:66%;top:44%" class="me"></i></div></div></div></section>
+
+<section id="ai" class="sec"><div class="wrap two rev">
+<div class="aidemo rv"><div class="sbar"><span>🔎</span><b class="typing" data-text="{{ T.ai_q }}"></b><i class="caret"></i></div>
+<div class="ares">{% for i in range(6) %}<div class="ar" style="animation-delay:{{ 2.2 + i * 0.15 }}s">{{ scene('parking', 1 if i < 4 else 0) }}<span>{{ [97,94,91,88,73,64][i] }}%</span></div>{% endfor %}</div></div>
+<div class="rv"><span class="kick">{{ T.ai_kicker }}</span><h2>{{ T.ai_title }}</h2><p class="lg">{{ T.ai_text }}</p>
+<div class="chips">{% for q in (['человек с телефоном','красная машина','грузовик','человек в маске'] if lang == 'ru' else ['telefonli odam','qizil mashina','yuk mashinasi','niqobli odam']) %}<span>{{ q }}</span>{% endfor %}</div></div></div></section>
+
+<section id="how" class="sec"><div class="wrap"><div class="head rv"><h2>{{ T.how_title }}</h2></div>
+<div class="steps">{% for t, d in [(T.how1t, T.how1d), (T.how2t, T.how2d), (T.how3t, T.how3d)] %}<div class="step rv"><span class="num">0{{ loop.index }}</span><h3>{{ t }}</h3><p>{{ d }}</p></div>{% endfor %}</div></div></section>
+
+<section id="pricing" class="sec"><div class="wrap"><div class="head rv"><h2>{{ T.price_title }}</h2><p>{{ T.price_sub }}</p></div>
+<div class="prices">{% for p in plans %}<div class="price rv {{ 'pop' if loop.index == 2 and plans|length > 2 }}">{% if loop.index == 2 and plans|length > 2 %}<span class="poptag">{{ T.popular }}</span>{% endif %}
+<h3>{{ p.name }}</h3><div class="amt">{{ '{:,.0f}'.format(p.price).replace(',', ' ') }}<small> {{ settings.currency }} / {{ p.period_days }} {{ T.per }}</small></div>
+<p class="muted">{{ p.description }}</p><ul><li><b>{{ T.upto.format(n=p.max_cameras) }}</b></li><li>{{ T.p_mon }}</li><li>{{ T.p_tg }}</li><li>{{ T.p_sec }}</li><li>{{ T.p_live }}</li>
+<li class="{{ '' if p.ai_enabled else 'no' }}">{{ T.p_ai }}</li></ul><a class="btn {{ '' if loop.index == 2 else 'alt' }}" href="/register">{{ T.p_choose }}</a></div>{% endfor %}</div></div></section>
+
+<section id="faq" class="sec"><div class="wrap narrow"><div class="head rv"><h2>{{ T.faq_title }}</h2></div>
+{% for q, a in T.faq %}<details class="rv"><summary>{{ q }}</summary><p>{{ a }}</p></details>{% endfor %}</div></section>
+
+<section id="contact" class="sec"><div class="wrap final rv"><div class="glow g3"></div>
+<div><h2>{{ T.final_title }}</h2><p class="lg">{{ T.final_text }}</p><a class="btn big" href="/register">{{ T.cta_main }} <span>→</span></a></div>
+<form class="leadf" method="post" action="/lead"><h3>{{ T.form_title }}</h3><p class="muted">{{ T.form_text }}</p>
+{% if sent %}<div class="sent">✓ {{ T.sent }}</div>{% endif %}
+<input name="name" placeholder="{{ T.f_name }}"><input name="phone" placeholder="{{ T.f_phone }} +998" required><input name="company" placeholder="{{ T.f_company }}">
+<input name="cameras" placeholder="{{ T.f_cams }}" inputmode="numeric"><input name="website" class="hp" tabindex="-1" autocomplete="off">
+<button class="btn">{{ T.f_send }}</button></form></div></section>
+
+<footer class="foot"><div class="wrap fin"><div><a class="logo" href="/"><i class="rec"></i>{{ settings.brand_name }}</a><p class="muted">{{ T.footer }}</p></div>
+<div><b>{{ T.contacts }}</b><p class="muted">📞 <a href="tel:{{ settings.contact_phone.replace(' ','') }}">{{ settings.contact_phone }}</a><br>✉️ <a href="mailto:{{ settings.contact_email }}">{{ settings.contact_email }}</a>
+{% if settings.contact_telegram %}<br>✈️ <a href="https://t.me/{{ settings.contact_telegram }}">@{{ settings.contact_telegram }}</a>{% endif %}</p></div>
+<div><b>{{ settings.brand_name }}</b><p class="muted"><a href="/privacy">{{ T.privacy }}</a><br><a href="/terms">{{ T.terms }}</a><br><a href="/login">{{ T.login }}</a></p></div></div>
+<div class="wrap copy muted">© 2026 {{ settings.company_name }}. {{ T.rights }}</div></footer>
+
+<a class="mcta" href="/register">{{ T.cta_main }}</a>
+<script>
+const nav=document.getElementById('nav');addEventListener('scroll',()=>nav.classList.toggle('s',scrollY>20));
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
+document.querySelectorAll('.rv,.stat').forEach(el=>io.observe(el));
+const cio=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const b=e.target,n=+b.dataset.count,t0=performance.now();
+const f=t=>{const k=Math.min(1,(t-t0)/1200);b.textContent=Math.round(n*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(f)};requestAnimationFrame(f);cio.unobserve(b)}),{threshold:.5});
+document.querySelectorAll('[data-count]').forEach(b=>cio.observe(b));
+const clocks=document.querySelectorAll('.clock');const tick=()=>{const d=new Date().toTimeString().slice(0,8);clocks.forEach(c=>c.textContent=d)};tick();setInterval(tick,1000);
+const ty=document.querySelector('.typing');if(ty){const tx=ty.dataset.text;let i=0;const tio=new IntersectionObserver(es=>{if(!es[0].isIntersecting)return;tio.disconnect();
+const step=()=>{ty.textContent=tx.slice(0,++i);if(i<tx.length)setTimeout(step,55);else ty.closest('.aidemo').classList.add('done')};setTimeout(step,400)},{threshold:.4});tio.observe(ty)}
+</script>
+</body></html>

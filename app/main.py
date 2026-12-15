@@ -87,7 +87,7 @@ async def login(request: Request, email: str = Form(...), password: str = Form(.
         flash(request, "Неверный email или пароль", "err")
         return RedirectResponse("/login", 303)
     request.session["uid"] = user.id
-    return RedirectResponse("/admin" if user.role == "superadmin" else "/", 303)
+    return RedirectResponse("/admin" if user.role == "superadmin" else "/app", 303)
 
 
 @app.get("/register", response_class=HTMLResponse)
@@ -117,17 +117,17 @@ async def register(request: Request, company: str = Form(...), name: str = Form(
     await notify_admins(f"🆕 <b>Новый клиент</b>\n{esc(t.name)}\n{esc(email)} {esc(phone)}\n"
                         f"Пробный период до {t.trial_ends:%d.%m.%Y}")
     flash(request, f"Добро пожаловать! Пробный период {settings.trial_days} дней активирован.")
-    return RedirectResponse("/", 303)
+    return RedirectResponse("/app", 303)
 
 
 @app.get("/logout")
 async def logout(request: Request):
     request.session.clear()
-    return RedirectResponse("/login", 303)
+    return RedirectResponse("/", 303)
 
 
 # ---------------------------------------------------------------- client pages
-@app.get("/", response_class=HTMLResponse)
+@app.get("/app", response_class=HTMLResponse)
 async def dashboard(request: Request, group: str = "", status: str = "", live: int = 0, user=Depends(client_user), s=Depends(db)):
     cams = (await s.execute(select(Camera).where(Camera.tenant_id == user.tenant_id)
                             .order_by(Camera.group, Camera.name))).scalars().unique().all()
@@ -208,7 +208,7 @@ async def camera_save(request: Request, user=Depends(client_user), s=Depends(db)
             s.add(Camera(tenant_id=user.tenant_id, **d))
     await s.commit()
     flash(request, "Сохранено")
-    return RedirectResponse("/", 303)
+    return RedirectResponse("/app", 303)
 
 
 def channel_path(vendor: str, path: str, ch: int) -> str:
@@ -228,7 +228,7 @@ async def camera_delete(request: Request, cid: int, user=Depends(client_user), s
     await s.delete(await own_camera(s, user, cid))
     await s.commit()
     flash(request, "Камера удалена")
-    return RedirectResponse("/", 303)
+    return RedirectResponse("/app", 303)
 
 
 @app.get("/cameras/{cid}", response_class=HTMLResponse)
@@ -483,3 +483,4 @@ from . import admin  # noqa: E402,F401  (registers /admin routes)
 from .live import register as _register_live  # noqa: E402
 
 _register_live(app)
+from . import site  # noqa: E402,F401  (public website: landing, legal pages)

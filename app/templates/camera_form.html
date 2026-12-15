@@ -18,7 +18,7 @@
 {% if not cam %}<label>Каналов (для NVR/регистратора — создаст камеру на каждый канал)</label><input name="channels" type="number" value="1" min="1" max="128">{% endif %}
 <label>IP-адрес, с которого приходят логи (syslog), если отличается</label><input name="syslog_ip" value="{{ cam.syslog_ip if cam else '' }}" placeholder="необязательно">
 <label><input type="checkbox" name="enabled" {{ 'checked' if not cam or cam.enabled }}> Мониторинг включён</label>
-<p><button class="btn">Сохранить</button> <a class="btn sec" href="/">Отмена</a></p></form>
+<p><button class="btn">Сохранить</button> <a class="btn sec" href="/app">Отмена</a></p></form>
 {% if cam %}<form method="post" action="/cameras/{{ cam.id }}/delete" onsubmit="return confirm('Удалить камеру?')" style="margin-top:12px"><button class="btn red sm">Удалить камеру</button></form>{% endif %}
 <script>
 const v=document.getElementById('vendor'),p=document.getElementById('rtsp_path');

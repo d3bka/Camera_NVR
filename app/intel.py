@@ -156,7 +156,11 @@ def format_event(ev: Event, camera: Camera | None) -> str:
 def client_ip(request) -> str:
     from .config import settings
 
-    fwd = request.headers.get("x-forwarded-for")
-    if settings.trust_proxy and fwd:
-        return fwd.split(",")[-1].strip()
+    if settings.trust_proxy:
+        cf = request.headers.get("cf-connecting-ip")  # Cloudflare (tunnel or proxy)
+        if cf:
+            return cf.strip()
+        fwd = request.headers.get("x-forwarded-for")
+        if fwd:
+            return fwd.split(",")[-1].strip()
     return request.client.host if request.client else ""

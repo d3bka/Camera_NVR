@@ -58,6 +58,12 @@ services:
     volumes:
       - models:/models
 
+  tunnel:         # optional: Cloudflare Tunnel, no open ports needed (docker compose --profile tunnel up -d)
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token", "${TUNNEL_TOKEN:-}"]
+
   caddy:          # optional: automatic HTTPS (docker compose --profile https up -d)
     image: caddy:2-alpine
     profiles: ["https"]

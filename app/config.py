@@ -11,6 +11,13 @@ class Settings(BaseSettings):
     trust_proxy: bool = False  # true when running behind Caddy/Nginx (HTTPS profile)
     syslog_host: str = ""  # public IP/host of this server for camera syslog settings
 
+    # branding / public site
+    brand_name: str = "Camera NVR"
+    company_name: str = "MyStolik"
+    contact_phone: str = "+998 90 000 00 00"
+    contact_telegram: str = ""  # username without @
+    contact_email: str = "info@mystolik.uz"
+
     superadmin_email: str = "admin@example.com"
     superadmin_password: str = "admin12345"
 

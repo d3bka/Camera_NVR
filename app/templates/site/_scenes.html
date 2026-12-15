@@ -1,0 +1,25 @@
+{# Stylised CCTV scenes (pure SVG, no external images) #}
+{% macro scene(kind, n) -%}
+<svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" class="scene">
+{% if kind == 'corridor' %}
+<rect width="160" height="90" fill="#1d2433"/><polygon points="0,0 60,30 60,62 0,90" fill="#2a3346"/><polygon points="160,0 100,30 100,62 160,90" fill="#252d3f"/>
+<polygon points="0,90 60,62 100,62 160,90" fill="#39445c"/><rect x="60" y="30" width="40" height="32" fill="#141a26"/>
+<rect x="70" y="36" width="12" height="26" fill="#56627e"/><line x1="0" y1="0" x2="60" y2="30" stroke="#5b6886" stroke-width=".6"/>
+<rect x="18" y="14" width="10" height="40" fill="#46516b" transform="skewY(25)"/><circle cx="{{ 84 + n % 3 * 4 }}" cy="58" r="3" fill="#cbd5e1" class="walker"/>
+{% elif kind == 'parking' %}
+<rect width="160" height="90" fill="#262c36"/><polygon points="0,40 160,30 160,90 0,90" fill="#3a414d"/>
+{% for i in range(5) %}<line x1="{{ i*38 }}" y1="90" x2="{{ 20 + i*30 }}" y2="36" stroke="#cfd6e4" stroke-width=".8" opacity=".6"/>{% endfor %}
+<rect x="26" y="48" width="26" height="14" rx="3" fill="{{ '#e11d48' if n % 2 else '#94a3b8' }}"/><rect x="62" y="44" width="24" height="13" rx="3" fill="#e2e8f0"/>
+<rect x="100" y="42" width="24" height="13" rx="3" fill="#475569"/><rect x="0" y="0" width="160" height="30" fill="#1a1f29"/><rect x="0" y="22" width="160" height="10" fill="#c2410c" opacity=".55"/>
+{% elif kind == 'warehouse' %}
+<rect width="160" height="90" fill="#232a35"/><polygon points="0,90 50,40 110,40 160,90" fill="#3b4453"/>
+{% for i in range(4) %}<rect x="{{ 4 + i*12 }}" y="{{ 10 + i*6 }}" width="8" height="{{ 70 - i*12 }}" fill="#4b5568"/><rect x="{{ 148 - i*12 }}" y="{{ 10 + i*6 }}" width="8" height="{{ 70 - i*12 }}" fill="#4b5568"/>{% endfor %}
+<rect x="66" y="52" width="14" height="10" fill="#b45309"/><rect x="82" y="56" width="12" height="9" fill="#a16207"/><circle cx="{{ 70 + n % 4 * 6 }}" cy="70" r="3.4" fill="#e2e8f0" class="walker"/>
+{% else %}
+<rect width="160" height="90" fill="#202734"/><rect x="0" y="58" width="160" height="32" fill="#384256"/><rect x="54" y="14" width="52" height="44" fill="#121722"/>
+<rect x="58" y="18" width="21" height="40" fill="#5c6b88" opacity=".7"/><rect x="81" y="18" width="21" height="40" fill="#5c6b88" opacity=".5"/>
+<rect x="10" y="30" width="30" height="28" fill="#2c3446"/><rect x="122" y="30" width="30" height="28" fill="#2c3446"/>
+<circle cx="{{ 40 + n % 5 * 18 }}" cy="68" r="3.6" fill="#f1f5f9" class="walker"/><rect x="{{ 38 + n % 5 * 18 }}" y="71" width="4" height="9" fill="#f1f5f9" class="walker"/>
+{% endif %}
+</svg>
+{%- endmacro %}

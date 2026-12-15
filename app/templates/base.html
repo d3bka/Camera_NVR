@@ -11,14 +11,14 @@
 <a href="/admin/plans" class="{{ 'on' if p.startswith('/admin/plans') }}">📦 Тарифы</a>
 <a href="/admin/events" class="{{ 'on' if p.startswith('/admin/events') }}">🛡 Атаки (все)</a>
 {% else %}
-<a href="/" class="{{ 'on' if p == '/' }}">📺 Все камеры</a>
+<a href="/app" class="{{ 'on' if p == '/app' }}">📺 Все камеры</a>
 <a href="/search" class="{{ 'on' if p.startswith('/search') }}">🤖 Умный поиск</a>
 <a href="/events" class="{{ 'on' if p.startswith('/events') }}">🛡 Безопасность</a>
 <a href="/cameras/new" class="{{ 'on' if p.startswith('/cameras/new') }}">➕ Добавить камеру</a>
 <a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">⚙️ Настройки</a>
 <a href="/billing" class="{{ 'on' if p.startswith('/billing') }}">💳 Подписка</a>
 {% if groups %}<div class="sec">Объекты</div>
-{% for g, cs in groups.items() %}<a href="/?group={{ g|urlencode }}" class="{{ 'on' if group == g }}"><span>🏢 {{ g }}</span><small>{{ cs|length }}</small></a>{% endfor %}{% endif %}
+{% for g, cs in groups.items() %}<a href="/app?group={{ g|urlencode }}" class="{{ 'on' if group == g }}"><span>🏢 {{ g }}</span><small>{{ cs|length }}</small></a>{% endfor %}{% endif %}
 {% endif %}
 <div class="sec">Аккаунт</div>
 <a href="/logout">🚪 Выйти <small>{{ user.email }}</small></a>
