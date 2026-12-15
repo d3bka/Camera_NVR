@@ -1,0 +1,45 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+asyncpg://camnvr:camnvr@db:5432/camnvr"
+    secret_key: str = "change-me"
+    public_url: str = "http://localhost:8000"
+
+    superadmin_email: str = "admin@example.com"
+    superadmin_password: str = "admin12345"
+
+    client_bot_token: str = ""
+    admin_bot_token: str = ""
+    admin_chat_ids: str = ""  # comma separated telegram chat ids for superadmin bot
+
+    trial_days: int = 14
+    trial_max_cameras: int = 32
+    currency: str = "UZS"
+
+    # monitoring
+    check_interval: int = 30  # seconds
+    offline_after_failures: int = 2
+    snapshot_interval: int = 120  # seconds, 0 = disable
+    snapshot_retention_hours: int = 24
+    media_dir: str = "/data/media"
+
+    # attack detection
+    bruteforce_threshold: int = 5  # failed logins
+    bruteforce_window: int = 300  # seconds
+    alert_cooldown: int = 600  # seconds per (camera, ip, type)
+    syslog_port: int = 5514
+    geoip: bool = True
+
+    # AI
+    ai_url: str = ""  # e.g. http://ai:8001 ; empty = AI search disabled
+    ai_tamper_detection: bool = True
+
+    @property
+    def admin_chat_id_list(self) -> list[int]:
+        return [int(x) for x in self.admin_chat_ids.replace(" ", "").split(",") if x]
+
+
+settings = Settings()
