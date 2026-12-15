@@ -112,8 +112,9 @@ async def c_events(m: Message):
     lines = ["🛡 <b>Последние события безопасности</b>"]
     for e in evs:
         cam = e.camera.name if e.camera else ""
+        dev = " · ".join(esc(x) for x in (e.device, e.os, e.browser) if x)
         lines.append(f"\n{e.created_at:%d.%m %H:%M} · <b>{esc(e.title)}</b>\n📷 {esc(cam)} · 🌐 <code>{esc(e.ip or '?')}</code> "
-                     f"{esc(e.country)}\n💻 {esc(e.device)} · {esc(e.os)} · {esc(e.browser)}")
+                     f"{esc(e.country)}" + (f"\n💻 {dev}" if dev else ""))
     await m.answer("\n".join(lines))
 
 

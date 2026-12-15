@@ -12,7 +12,7 @@ from .vendors import ALARM_TYPES, FAIL_PATTERNS
 
 FAIL_RE = re.compile("|".join(FAIL_PATTERNS), re.I)
 IP_RE = re.compile(r"(?<![\d.])((?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3})(?![\d.])")
-USER_RE = re.compile(r"(?:user(?:name)?|login|account)\s*[:=]?\s*\[?['\"]?([\w.@-]{1,32})", re.I)
+USER_RE = re.compile(r"\b(?:user(?:name)?|account)\b\s*[:=]?\s*\[?['\"]?([\w.@-]{1,32})", re.I)
 
 
 def resolve(host: str) -> str:
