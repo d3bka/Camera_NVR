@@ -21,4 +21,5 @@ async def init_db():
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
     async with Session() as s:
+        await s.execute(text("SELECT pg_advisory_xact_lock(424243)"))
         await seed(s)

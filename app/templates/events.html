@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<div class="top"><h1>🛡 Безопасность и события</h1>
+<div class="pill"><a href="?kind=security" class="{{ 'on' if kind == 'security' }}">Атаки и доступы</a>
+<a href="?kind=status" class="{{ 'on' if kind == 'status' }}">Работа камер</a><a href="?kind=all" class="{{ 'on' if kind == 'all' }}">Все</a></div></div>
+{% if top_ips and kind == 'security' %}<h2>Самые активные IP-адреса атак</h2>
+<div class="pill" style="margin-bottom:14px">{% for ip, country, n in top_ips %}<span class="tag bad"><code>{{ ip }}</code> {{ country }} · {{ n }}</span>{% endfor %}</div>
+<p class="small muted">Совет: заблокируйте эти IP в роутере и задайте список доверенных IP в <a href="/settings">Настройках</a>.</p>{% endif %}
+{% include "_events_table.html" %}
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block auth %}
+<div class="brand" style="justify-content:center;font-size:22px;margin:20px"><i></i>Camera NVR</div>
+<form class="f" method="post" action="/login"><h1>Вход</h1>
+<label>Email</label><input name="email" type="email" required autofocus>
+<label>Пароль</label><input name="password" type="password" required>
+<p><button class="btn" style="width:100%">Войти</button></p>
+<p class="muted">Нет аккаунта? <a href="/register">Регистрация — {{ settings.trial_days }} дней бесплатно</a></p></form>
+{% endblock %}

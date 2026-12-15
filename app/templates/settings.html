@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block content %}{% set t = user.tenant %}
+<h1>⚙️ Настройки</h1>
+<h2>📲 Telegram-уведомления</h2>
+<div class="card"><p>Бот присылает: какая камера перестала работать, кто и откуда пытается взломать камеру (IP, страна, провайдер, устройство, ОС, браузер), а также напоминания о подписке.</p>
+{% if bot_username %}<p><a class="btn" target="_blank" href="https://t.me/{{ bot_username }}?start={{ t.tg_link_code }}">Подключить Telegram</a>
+<span class="muted small">или добавьте @{{ bot_username }} в группу и отправьте <code>/start {{ t.tg_link_code }}</code></span></p>
+{% else %}<p class="muted">Бот ещё не настроен администратором сервера. Код подключения: <code>{{ t.tg_link_code }}</code></p>{% endif %}
+{% if chats %}<table><tr><th>Подключённые чаты</th><th></th></tr>{% for c in chats %}<tr><td>{{ c.title }} <span class="muted small">{{ c.chat_id }}</span></td>
+<td class="right"><form method="post" action="/settings/telegram/{{ c.id }}/delete"><button class="btn sec sm">Отключить</button></form></td></tr>{% endfor %}</table>{% endif %}</div>
+
+<h2 id="agents">🏠 Агенты (камеры без белого IP)</h2>
+<div class="card"><p class="small">Агент — маленькая программа на любом компьютере/мини-ПК/сервере в локальной сети объекта. Он сам проверяет камеры, делает кадры, принимает журналы камер (syslog) и отправляет всё сюда. Проброс портов не нужен.</p>
+{% if agents %}<table><tr><th>Агент</th><th>Статус</th><th>Установка</th><th></th></tr>{% for a in agents %}<tr>
+<td>{{ a.name }}<br><span class="small muted">{{ a.last_ip }} {{ a.version }}</span></td>
+<td><span class="tag {{ 'ok' if a.status == 'online' else 'bad' if a.status == 'offline' else '' }}">{{ a.status }}</span>{% if a.last_seen %}<br><span class="small muted">{{ a.last_seen.strftime('%d.%m %H:%M') }}</span>{% endif %}</td>
+<td class="small">Docker (Linux / мини-ПК):<br><code>docker run -d --restart=always --name camnvr-agent --network host -e SERVER={{ settings.public_url }} -e TOKEN={{ a.token }} python:3.12-alpine sh -c "apk add -q ffmpeg; wget -qO /a.py $SERVER/agent/download; python /a.py"</code>
+<br>Windows / любой ПК с Python 3.9+ (ffmpeg — для кадров): <a href="/agent/download">скачать агент</a>, затем<br><code>python camnvr_agent.py --server {{ settings.public_url }} --token {{ a.token }}</code></td>
+<td><form method="post" action="/agents/{{ a.id }}/delete" onsubmit="return confirm('Удалить агента?')"><button class="btn sec sm">✕</button></form></td></tr>{% endfor %}</table>{% endif %}
+<form method="post" action="/agents/new" style="display:flex;gap:8px;margin-top:10px"><input name="name" placeholder="Название (напр. Офис Чиланзар)" required><button class="btn">Создать агента</button></form></div>
+
+<h2>🛡 Доверенные IP</h2>
+<form class="f" method="post" action="/settings">
+<label>Компания</label><input name="company" value="{{ t.name }}">
+<label>Телефон</label><input name="phone" value="{{ t.phone }}">
+<label>Доверенные IP / подсети (через запятую). Вход в камеру с любого другого IP — мгновенная тревога.</label>
+<input name="ip_allowlist" value="{{ t.ip_allowlist }}" placeholder="213.230.64.0/24, 84.54.70.12">
+<p class="small muted">Пусто — тревога только при входе с нового, ранее не встречавшегося устройства/IP.</p>
+<p><button class="btn">Сохранить</button></p></form>
+{% endblock %}

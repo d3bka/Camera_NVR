@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block content %}{% set t = user.tenant %}
+<h1>💳 Подписка</h1>
+<div class="cards">
+<div class="card"><b>{{ 'Пробный' if t.on_trial else (t.plan.name if t.plan else '—') }}</b><span>Текущий тариф</span></div>
+<div class="card"><b style="color:{{ 'var(--ok)' if t.is_active else 'var(--bad)' }}">{{ 'Активна' if t.is_active else 'Неактивна' }}</b><span>Статус</span></div>
+<div class="card"><b>{{ t.ends_at.strftime('%d.%m.%Y') }}</b><span>Действует до ({{ [t.days_left, 0]|max }} дн.)</span></div>
+<div class="card"><b>{{ count }} / {{ t.max_cameras }}</b><span>Камер</span></div></div>
+<h2>Тарифы</h2>
+<div class="plans">{% for p in plans %}<div class="plan"><h3 style="margin:0">{{ p.name }}</h3>
+<div class="price">{{ '{:,.0f}'.format(p.price).replace(',', ' ') }} <span class="small muted">{{ settings.currency }} / {{ p.period_days }} дн.</span></div>
+<p class="muted small">{{ p.description }}</p>
+<ul class="small"><li>До {{ p.max_cameras }} камер</li><li>Мониторинг и Telegram-тревоги</li><li>Защита от взлома (IP, устройство, браузер)</li>
+<li>{{ '✅ ИИ-поиск по кадрам' if p.ai_enabled else '— ИИ-поиск' }}</li></ul>
+<form method="post" action="/billing/request"><input type="hidden" name="plan_id" value="{{ p.id }}"><button class="btn" style="width:100%">Выбрать</button></form></div>{% endfor %}</div>
+<p class="muted">После выбора тарифа администратор свяжется с вами для оплаты (Payme / Click / перевод / наличные) и активирует подписку.</p>
+{% if payments %}<h2>История оплат</h2><table><tr><th>Дата</th><th>Тариф</th><th>Сумма</th><th>Дней</th></tr>
+{% for p in payments %}<tr><td>{{ p.created_at.strftime('%d.%m.%Y') }}</td><td>{{ p.plan.name if p.plan else '' }}</td><td>{{ '{:,.0f}'.format(p.amount).replace(',', ' ') }} {{ settings.currency }}</td><td>{{ p.days }}</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

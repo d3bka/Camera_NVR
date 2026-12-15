@@ -1,0 +1,8 @@
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy web:8000
+}
+
+{$DOMAIN}:8443 {
+	reverse_proxy gateway:8080
+}

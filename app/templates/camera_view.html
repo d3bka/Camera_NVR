@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block content %}
+<div class="top"><h1><i class="dot {{ cam.status }}"></i>{{ cam.name }} <span class="muted small">{{ cam.group }}</span></h1>
+<div><a class="btn sec sm" href="/cameras/{{ cam.id }}/edit">✏️ Изменить</a></div></div>
+<div class="row" style="align-items:start">
+<div><div class="tile {{ cam.status }}" style="aspect-ratio:16/9"><img id="live" src="{{ '/media/' ~ cam.last_snapshot if cam.last_snapshot else '/static/nosignal.svg' }}">
+{% if cam.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% endif %}</div>
+<p class="muted small">Статус: <b>{{ {'online':'работает','offline':'не работает','unknown':'проверяется'}[cam.status] }}</b>
+{% if cam.last_seen %} · на связи {{ cam.last_seen.strftime('%d.%m.%Y %H:%M') }} UTC{% endif %}
+· {{ 'через агента «' ~ cam.agent.name ~ '»' if cam.agent else 'прямое подключение' }}</p></div>
+<div class="card"><h2 style="margin-top:0">🔐 Защита камеры</h2>
+<p class="small"><b>1. Безопасный веб-доступ.</b> Откройте камеру через шлюз: каждый вход фиксируется (IP, устройство, браузер), подбор пароля → тревога в Telegram. После этого закройте порт камеры в роутере.</p>
+{% if cam.agent %}<p class="small muted">Шлюз недоступен для камер за агентом — используйте syslog (п. 2).</p>
+{% else %}<p><a class="btn sm" target="_blank" href="{{ settings.gateway_url }}/open/{{ cam.proxy_token }}">Открыть веб-интерфейс камеры</a></p>
+<p class="small muted">Ссылка для сотрудников: <code>{{ settings.gateway_url }}/open/{{ cam.proxy_token }}</code></p>{% endif %}
+<p class="small"><b>2. Журнал камеры (syslog).</b> В настройках камеры/NVR → Сеть → Syslog/Log server укажите:
+{% if cam.agent %}IP компьютера с агентом, порт <code>5514</code> (UDP).{% else %}<code>{{ settings.syslog_host or 'IP_сервера' }}</code>, порт <code>5514</code> (UDP).{% endif %}</p>
+<p class="small"><b>3. Тревоги камеры (HTTP push).</b> Hikvision: Конфигурация → Сеть → HTTP Listening / Alarm Server; Dahua: Event → Alarm Center. URL:<br><code>{{ settings.public_url }}/hook/{{ cam.hook_token }}</code></p></div></div>
+<h2>Кадры за 24 часа</h2>
+{% if snaps %}<div class="grid" style="--tile:150px">{% for s in snaps %}<a class="tile" href="/media/{{ s.path }}" target="_blank" onmouseover="document.getElementById('live').src=this.firstElementChild.src"><img loading="lazy" src="/media/{{ s.path }}"><div class="cap"><span>{{ s.created_at.strftime('%H:%M') }}</span></div></a>{% endfor %}</div>
+{% else %}<p class="muted">Кадров пока нет. Они появятся, когда камера будет на связи.</p>{% endif %}
+<h2>События</h2>{% include "_events_table.html" %}
+{% endblock %}

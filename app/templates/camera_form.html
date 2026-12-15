@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block content %}
+<h1>{{ 'Камера: ' ~ cam.name if cam else 'Добавить камеру / регистратор' }}</h1>
+<form class="f" method="post" action="/cameras/save"><input type="hidden" name="id" value="{{ cam.id if cam else '' }}">
+<div class="row"><div><label>Название</label><input name="name" value="{{ cam.name if cam else '' }}" placeholder="Вход, Склад 1..." required></div>
+<div><label>Группа / объект / NVR</label><input name="group" value="{{ cam.group if cam else '' }}" placeholder="Филиал Юнусабад"></div></div>
+<label>Марка (пресет RTSP)</label>
+<select name="vendor" id="vendor">{% for k, v in vendors.items() %}<option value="{{ k }}" data-path="{{ v.path }}" {{ 'selected' if cam and cam.vendor == k }}>{{ v.name }}</option>{% endfor %}</select>
+<label>Подключение</label>
+<select name="agent_id"><option value="">🌐 Напрямую через интернет (белый IP / проброс портов / DDNS)</option>
+{% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if cam and cam.agent_id == a.id }}>🏠 Через агента «{{ a.name }}» (локальная сеть)</option>{% endfor %}</select>
+{% if not agents %}<p class="small muted">Камеры без белого IP? Создайте агента в <a href="/settings#agents">Настройках</a>.</p>{% endif %}
+<div class="row3"><div><label>IP / домен</label><input name="host" value="{{ cam.host if cam else '' }}" placeholder="203.0.113.10 или cam.ddns.net" required></div>
+<div><label>RTSP порт</label><input name="rtsp_port" type="number" value="{{ cam.rtsp_port if cam else 554 }}"></div>
+<div><label>HTTP порт (веб-интерфейс)</label><input name="http_port" type="number" value="{{ cam.http_port if cam else 80 }}"></div></div>
+<label>RTSP путь</label><input name="rtsp_path" id="rtsp_path" value="{{ cam.rtsp_path if cam else '/Streaming/Channels/102' }}">
+<div class="row"><div><label>Логин камеры</label><input name="username" value="{{ cam.username if cam else 'admin' }}" autocomplete="off"></div>
+<div><label>Пароль камеры {% if cam %}<span class="muted">(пусто — не менять)</span>{% endif %}</label><input name="password" type="password" autocomplete="new-password"></div></div>
+{% if not cam %}<label>Каналов (для NVR/регистратора — создаст камеру на каждый канал)</label><input name="channels" type="number" value="1" min="1" max="128">{% endif %}
+<label>IP-адрес, с которого приходят логи (syslog), если отличается</label><input name="syslog_ip" value="{{ cam.syslog_ip if cam else '' }}" placeholder="необязательно">
+<label><input type="checkbox" name="enabled" {{ 'checked' if not cam or cam.enabled }}> Мониторинг включён</label>
+<p><button class="btn">Сохранить</button> <a class="btn sec" href="/">Отмена</a></p></form>
+{% if cam %}<form method="post" action="/cameras/{{ cam.id }}/delete" onsubmit="return confirm('Удалить камеру?')" style="margin-top:12px"><button class="btn red sm">Удалить камеру</button></form>{% endif %}
+<script>
+const v=document.getElementById('vendor'),p=document.getElementById('rtsp_path');
+v.onchange=()=>{p.value=v.selectedOptions[0].dataset.path};
+</script>
+{% endblock %}

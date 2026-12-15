@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response, Streamin
 from sqlalchemy import select
 
 from .db import Session, init_db
-from .intel import ip_in_list, register_failure, security_event
+from .intel import client_ip, ip_in_list, register_failure, security_event
 from .models import Camera, Event, Tenant
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -31,11 +31,6 @@ USER_BODY = re.compile(r"(?:userName|username|user|login)[\"'=:>\s]+([\w.@-]{1,3
 @app.on_event("startup")
 async def startup():
     await init_db()
-
-
-def ip_of(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")
 
 
 def auth_user(request: Request, body: bytes) -> str:
@@ -69,7 +64,7 @@ async def proxy(path: str, request: Request):
         tenant = await s.get(Tenant, cam.tenant_id) if cam else None
         if not cam or not tenant or not tenant.is_active or not cam.http_port:
             return HTMLResponse("<h3>Камера недоступна или подписка неактивна.</h3>", 404)
-        ip = ip_of(request)
+        ip = client_ip(request)
         ua = request.headers.get("user-agent", "")
         await log_visit(s, cam, tenant, ip, ua, path)
 

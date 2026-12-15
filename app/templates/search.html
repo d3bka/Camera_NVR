@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<h1>🤖 Умный поиск</h1>
+<p class="muted">Опишите словами, что ищете, и ИИ найдёт подходящие кадры со всех камер: «человек с телефоном», «красная машина», «человек в чёрной куртке», «грузовик у ворот».</p>
+<form class="search" method="get"><input name="q" value="{{ q }}" placeholder="Например: красная машина" autofocus>
+<select name="hours" style="width:auto">{% for h, t in [(1,'1 час'),(6,'6 часов'),(24,'24 часа')] %}<option value="{{ h }}" {{ 'selected' if hours == h }}>{{ t }}</option>{% endfor %}</select>
+<select name="camera" style="width:auto"><option value="0">Все камеры</option>{% for c in cams %}<option value="{{ c.id }}" {{ 'selected' if camera == c.id }}>{{ c.name }}</option>{% endfor %}</select>
+<button class="btn">Найти</button></form>
+<div class="pill" style="margin-bottom:14px">{% for ex in ['человек с телефоном','красная машина','белая машина','человек в маске','собака','грузовик','несколько людей','пустой коридор'] %}<a href="?q={{ ex|urlencode }}">{{ ex }}</a>{% endfor %}</div>
+{% if error %}<div class="flash err">{{ error }}</div>{% endif %}
+{% if q and not error %}<p class="muted">Найдено: {{ results|length }}</p>{% endif %}
+<div class="grid res" style="--tile:180px">{% for s, score in results %}<a class="tile" href="/media/{{ s.path }}" target="_blank"><img loading="lazy" src="/media/{{ s.path }}"><span class="score">{{ score }}%</span>
+<div class="cap"><span>{{ s.camera.name }}</span><span>{{ s.created_at.strftime('%d.%m %H:%M') }}</span></div></a>{% endfor %}</div>
+{% endblock %}

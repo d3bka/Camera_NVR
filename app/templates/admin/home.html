@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% block content %}
+<h1>👑 Суперадмин — клиенты</h1>
+<div class="cards">
+<div class="card"><b>{{ stats.tenants }}</b><span>Клиентов (активных {{ stats.active }})</span></div>
+<div class="card"><b>{{ stats.trial }}</b><span>На пробном периоде</span></div>
+<div class="card"><b style="color:var(--warn)">{{ stats.soon }}</b><span>Заканчиваются за 7 дней</span></div>
+<div class="card"><b>{{ stats.online }} / {{ stats.cameras }}</b><span>Камер онлайн</span></div>
+<div class="card"><b style="color:var(--bad)">{{ stats.attacks }}</b><span>Атак за 24 ч</span></div>
+<div class="card"><b>{{ '{:,.0f}'.format(stats.revenue).replace(',', ' ') }}</b><span>Выручка за 30 дней, {{ settings.currency }}</span></div></div>
+<div class="pill" style="margin-bottom:12px">
+{% for k, n in [('', 'Все'), ('soon', '⏳ Скоро заканчиваются'), ('expired', '⛔️ Просрочены'), ('trial', '🆓 Пробные'), ('paid', '💳 Платные')] %}<a href="?f={{ k }}" class="{{ 'on' if f == k }}">{{ n }}</a>{% endfor %}</div>
+<table><tr><th>Клиент</th><th>Контакты</th><th>Тариф</th><th>Подписка до</th><th>Осталось</th><th>Камеры</th><th></th></tr>
+{% for t, email, total, online in rows %}<tr>
+<td><a href="/admin/tenants/{{ t.id }}"><b>{{ t.name }}</b></a><br><span class="small muted">с {{ t.created_at.strftime('%d.%m.%Y') }}</span></td>
+<td class="small">{{ email }}<br>{{ t.phone }}</td>
+<td>{% if t.on_trial %}<span class="tag">Пробный</span>{% else %}{{ t.plan.name if t.plan else '—' }}{% endif %}</td>
+<td class="nowrap">{{ t.ends_at.strftime('%d.%m.%Y') }}</td>
+<td>{% if t.is_blocked %}<span class="tag bad">заблокирован</span>{% elif not t.is_active %}<span class="tag bad">истекла</span>
+{% elif t.days_left < 4 %}<span class="tag bad">{{ t.days_left }} дн.</span>{% elif t.days_left < 8 %}<span class="tag warn">{{ t.days_left }} дн.</span>{% else %}<span class="tag ok">{{ t.days_left }} дн.</span>{% endif %}</td>
+<td>{{ online or 0 }} / {{ total }}</td>
+<td><a class="btn sm" href="/admin/tenants/{{ t.id }}">Открыть</a></td></tr>
+{% else %}<tr><td colspan="7" class="muted">Клиентов нет</td></tr>{% endfor %}</table>
+{% endblock %}

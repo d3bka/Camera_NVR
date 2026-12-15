@@ -1,0 +1,74 @@
+x-app: &app
+  build: .
+  image: camnvr-app
+  env_file: .env
+  restart: unless-stopped
+  volumes:
+    - media:/data/media
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: camnvr
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-camnvr}
+      POSTGRES_DB: camnvr
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U camnvr"]
+      interval: 5s
+      retries: 20
+
+  web:            # web panel (clients + superadmin) and API for agents/cameras
+    <<: *app
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+
+  gateway:        # secure camera web access with attack logging
+    <<: *app
+    command: ["uvicorn", "app.gateway:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+
+  worker:         # monitoring, snapshots, syslog receiver, subscription reminders
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    ports:
+      - "${SYSLOG_PORT:-5514}:5514/udp"
+
+  bots:           # Telegram bots (client + superadmin)
+    <<: *app
+    command: ["python", "-m", "app.bots"]
+
+  ai:             # optional: AI smart search (docker compose --profile ai up -d)
+    build: ./ai
+    image: camnvr-ai
+    profiles: ["ai"]
+    restart: unless-stopped
+    volumes:
+      - models:/models
+
+  caddy:          # optional: automatic HTTPS (docker compose --profile https up -d)
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "8443:8443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+volumes:
+  pgdata:
+  media:
+  models:
+  caddy:

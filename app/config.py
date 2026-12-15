@@ -7,6 +7,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://camnvr:camnvr@db:5432/camnvr"
     secret_key: str = "change-me"
     public_url: str = "http://localhost:8000"
+    gateway_url: str = "http://localhost:8080"  # camera web gateway (secure access + attack logging)
+    trust_proxy: bool = False  # true when running behind Caddy/Nginx (HTTPS profile)
+    syslog_host: str = ""  # public IP/host of this server for camera syslog settings
 
     superadmin_email: str = "admin@example.com"
     superadmin_password: str = "admin12345"

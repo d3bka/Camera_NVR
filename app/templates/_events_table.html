@@ -1,0 +1,13 @@
+{% set kind_names = {'offline':'Офлайн','online':'Онлайн','bruteforce':'Brute-force','login_failed':'Неверный пароль','unknown_access':'Чужой доступ','camera_alarm':'Тревога камеры','access':'Доступ','tamper':'ИИ: изображение','agent_offline':'Агент офлайн'} %}
+{% if events %}<table><tr><th>Время (UTC)</th>{% if names is defined %}<th>Клиент</th>{% endif %}<th>Событие</th><th>Камера</th><th>IP / место</th><th>Устройство / браузер</th></tr>
+{% for e in events %}<tr><td class="nowrap small">{{ e.created_at.strftime('%d.%m %H:%M:%S') }}</td>
+{% if names is defined %}<td><a href="/admin/tenants/{{ e.tenant_id }}">{{ names.get(e.tenant_id, '') }}</a></td>{% endif %}
+<td><span class="tag {{ e.severity }}">{{ kind_names.get(e.kind, e.kind) }}</span><br>{{ e.title }}
+{% if e.details and e.details.get('attempts') %}<br><span class="small muted">попыток: {{ e.details.attempts }}{% if e.details.get('username') %}, логин: {{ e.details.username }}{% endif %}</span>{% endif %}
+{% if e.details and e.details.get('source') %}<br><span class="small muted">{{ e.details.source }}</span>{% endif %}</td>
+<td>{{ e.camera.name if e.camera else '' }}</td>
+<td>{% if e.ip %}<code>{{ e.ip }}</code><br>{% endif %}<span class="small">{{ e.country }}</span>{% if e.isp %}<br><span class="small muted">{{ e.isp }}</span>{% endif %}
+{% if e.details and e.details.get('proxy_or_vpn') %}<br><span class="tag warn">VPN/Proxy</span>{% endif %}</td>
+<td class="small">{{ e.device }}{% if e.os %}<br>{{ e.os }}{% endif %}{% if e.browser %}<br>{{ e.browser }}{% endif %}
+{% if e.user_agent %}<br><span class="muted" title="{{ e.user_agent }}">{{ e.user_agent[:60] }}…</span>{% endif %}</td></tr>{% endfor %}</table>
+{% else %}<p class="muted">Событий нет.</p>{% endif %}

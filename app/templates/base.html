@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Camera NVR{% endblock %}</title><link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23ef4444'/></svg>"></head>
+<body>{% set fl = request.session.pop('flash', None) %}
+{% if user %}<div class="layout"><aside class="side"><div class="brand"><i></i>Camera NVR</div>
+<nav class="nav">{% set p = request.url.path %}
+{% if user.role == 'superadmin' %}
+<a href="/admin" class="{{ 'on' if p == '/admin' or p.startswith('/admin/tenants') }}">👥 Клиенты</a>
+<a href="/admin/payments" class="{{ 'on' if p.startswith('/admin/payments') }}">💳 Оплаты</a>
+<a href="/admin/plans" class="{{ 'on' if p.startswith('/admin/plans') }}">📦 Тарифы</a>
+<a href="/admin/events" class="{{ 'on' if p.startswith('/admin/events') }}">🛡 Атаки (все)</a>
+{% else %}
+<a href="/" class="{{ 'on' if p == '/' }}">📺 Все камеры</a>
+<a href="/search" class="{{ 'on' if p.startswith('/search') }}">🤖 Умный поиск</a>
+<a href="/events" class="{{ 'on' if p.startswith('/events') }}">🛡 Безопасность</a>
+<a href="/cameras/new" class="{{ 'on' if p.startswith('/cameras/new') }}">➕ Добавить камеру</a>
+<a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">⚙️ Настройки</a>
+<a href="/billing" class="{{ 'on' if p.startswith('/billing') }}">💳 Подписка</a>
+{% if groups %}<div class="sec">Объекты</div>
+{% for g, cs in groups.items() %}<a href="/?group={{ g|urlencode }}" class="{{ 'on' if group == g }}"><span>🏢 {{ g }}</span><small>{{ cs|length }}</small></a>{% endfor %}{% endif %}
+{% endif %}
+<div class="sec">Аккаунт</div>
+<a href="/logout">🚪 Выйти <small>{{ user.email }}</small></a>
+</nav></aside><main>
+{% if user.role != 'superadmin' and user.tenant %}{% set t = user.tenant %}
+{% if not t.is_active %}<div class="banner bad">⛔️ Подписка неактивна — мониторинг приостановлен. <a href="/billing">Продлить</a></div>
+{% elif t.days_left < 4 %}<div class="banner">⏳ {{ 'Пробный период' if t.on_trial else 'Подписка' }} заканчивается {{ t.ends_at.strftime('%d.%m.%Y') }}. <a href="/billing">Продлить</a></div>{% endif %}{% endif %}
+{% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main></div>
+{% else %}<div class="auth">{% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}{% block auth %}{% endblock %}</div>{% endif %}
+</body></html>

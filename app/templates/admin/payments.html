@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block content %}
+<h1>💳 Оплаты</h1>
+<table><tr><th>Дата</th><th>Клиент</th><th>Тариф</th><th>Сумма</th><th>Дней</th><th>Комментарий</th></tr>
+{% for p in payments %}<tr><td>{{ p.created_at.strftime('%d.%m.%Y %H:%M') }}</td><td><a href="/admin/tenants/{{ p.tenant_id }}">{{ names.get(p.tenant_id, '') }}</a></td>
+<td>{{ p.plan.name if p.plan else '' }}</td><td>{{ '{:,.0f}'.format(p.amount).replace(',', ' ') }} {{ settings.currency }}</td><td>{{ p.days }}</td><td>{{ p.note }}</td></tr>
+{% else %}<tr><td colspan="6" class="muted">Оплат пока нет</td></tr>{% endfor %}</table>
+{% endblock %}

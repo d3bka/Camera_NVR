@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% block content %}
+<div class="top"><h1>📺 {{ group or 'Все камеры' }} <span class="muted small">{{ cams|length }} камер</span></h1>
+<div class="pill">
+<a href="?group={{ group|urlencode }}" class="{{ 'on' if not status }}">Все</a>
+<a href="?group={{ group|urlencode }}&status=online" class="{{ 'on' if status == 'online' }}">🟢 Работают</a>
+<a href="?group={{ group|urlencode }}&status=offline" class="{{ 'on' if status == 'offline' }}">🔴 Не работают</a>
+<select id="size" style="width:auto;padding:4px 8px"><option value="320px">Крупно</option><option value="220px" selected>Средне</option><option value="140px">Мелко</option><option value="90px">400+</option></select>
+<a class="btn sm" href="/cameras/new">➕ Камера</a></div></div>
+<div class="cards">
+<div class="card"><b>{{ stats.total }}</b><span>Всего камер</span></div>
+<div class="card"><b style="color:var(--ok)">{{ stats.online }}</b><span>Работают</span></div>
+<div class="card"><b style="color:var(--bad)">{{ stats.offline }}</b><span>Не работают</span></div>
+<div class="card"><b style="color:var(--warn)">{{ stats.alerts }}</b><span>Атак за 24 ч</span></div>
+<div class="card"><b>{{ user.tenant.days_left if user.tenant.is_active else 0 }}</b><span>Дней подписки</span></div></div>
+{% if not cams %}<div class="card"><h2 style="margin-top:0">Добавьте первую камеру</h2>
+<p class="muted">Поддерживаются любые IP-камеры и регистраторы с RTSP/ONVIF: Hikvision, Dahua, Uniview, Reolink, TP-Link, Axis и другие. Камера может быть доступна из интернета напрямую или через агента в вашей локальной сети.</p>
+<a class="btn" href="/cameras/new">➕ Добавить камеру / NVR</a></div>{% endif %}
+<div class="grid" id="grid">
+{% for c in cams %}<a class="tile {{ c.status }}" href="/cameras/{{ c.id }}" title="{{ c.name }} — {{ c.host }}">
+<img loading="lazy" data-src="/media/{{ c.last_snapshot }}" src="{{ '/media/' ~ c.last_snapshot if c.last_snapshot else '/static/nosignal.svg' }}" alt="">
+{% if c.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% endif %}
+<div class="cap"><span><i class="dot {{ c.status }}"></i>{{ c.name }}</span><span class="muted">{{ c.group }}</span></div></a>{% endfor %}
+</div>
+<script>
+const g=document.getElementById('grid'),sz=document.getElementById('size');
+sz.value=localStorage.tile||'220px';g.style.setProperty('--tile',sz.value);
+sz.onchange=()=>{localStorage.tile=sz.value;g.style.setProperty('--tile',sz.value)};
+setInterval(()=>location.reload(),60000);
+</script>
+{% endblock %}

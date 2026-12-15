@@ -151,3 +151,12 @@ def format_event(ev: Event, camera: Camera | None) -> str:
         lines.append(f"🧾 UA: <code>{esc(ev.user_agent[:250])}</code>")
     lines.append(f"🕒 {ev.created_at:%d.%m.%Y %H:%M:%S} UTC")
     return "\n".join(lines)
+
+
+def client_ip(request) -> str:
+    from .config import settings
+
+    fwd = request.headers.get("x-forwarded-for")
+    if settings.trust_proxy and fwd:
+        return fwd.split(",")[-1].strip()
+    return request.client.host if request.client else ""

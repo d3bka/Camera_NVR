@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block content %}
+<div class="top"><h1>{{ t.name }} {% if t.is_blocked %}<span class="tag bad">заблокирован</span>{% endif %}</h1><a class="btn sec sm" href="/admin">← Все клиенты</a></div>
+<div class="cards">
+<div class="card"><b>{{ 'Пробный' if t.on_trial else (t.plan.name if t.plan else '—') }}</b><span>Тариф</span></div>
+<div class="card"><b>{{ t.ends_at.strftime('%d.%m.%Y') }}</b><span>Действует до · {{ t.days_left }} дн.</span></div>
+<div class="card"><b>{{ cams|length }} / {{ t.max_cameras }}</b><span>Камер</span></div>
+<div class="card"><b>{{ t.phone or '—' }}</b><span>Телефон</span></div></div>
+<div class="row" style="align-items:start">
+<form class="f" method="post" action="/admin/tenants/{{ t.id }}/pay"><h2 style="margin-top:0">💳 Принять оплату / продлить</h2>
+<label>Тариф</label><select name="plan_id">{% for p in plans %}<option value="{{ p.id }}" {{ 'selected' if t.plan_id == p.id }}>{{ p.name }} — {{ '{:,.0f}'.format(p.price).replace(',', ' ') }} {{ settings.currency }} / {{ p.period_days }} дн., до {{ p.max_cameras }} камер</option>{% endfor %}</select>
+<div class="row"><div><label>Периодов (месяцев)</label><input name="months" type="number" value="1" min="1" max="36"></div>
+<div><label>Сумма (пусто = по тарифу)</label><input name="amount"></div></div>
+<label>Комментарий</label><input name="note" placeholder="Click, наличные...">
+<p><button class="btn">Провести оплату</button></p></form>
+<div><form class="f" method="post" action="/admin/tenants/{{ t.id }}/extend-trial"><h2 style="margin-top:0">🆓 Продлить пробный период</h2>
+<div style="display:flex;gap:8px"><input name="days" type="number" value="7"><button class="btn sec">Продлить</button></div></form>
+<form method="post" action="/admin/tenants/{{ t.id }}/block" style="margin-top:12px;display:inline"><button class="btn sec">{{ 'Разблокировать' if t.is_blocked else 'Заблокировать' }}</button></form>
+<form method="post" action="/admin/tenants/{{ t.id }}/delete" style="display:inline" onsubmit="return confirm('Удалить клиента и все его данные?')"><button class="btn red">Удалить</button></form></div></div>
+<h2>Пользователи</h2><table><tr><th>Email</th><th>Имя</th><th>Новый пароль</th></tr>
+{% for u in users %}<tr><td>{{ u.email }}</td><td>{{ u.full_name }}</td><td><form method="post" action="/admin/users/{{ u.id }}/password" style="display:flex;gap:6px"><input name="password" minlength="6" placeholder="новый пароль"><button class="btn sec sm">Сменить</button></form></td></tr>{% endfor %}</table>
+<h2>Камеры</h2><table><tr><th>Камера</th><th>Группа</th><th>Адрес</th><th>Статус</th></tr>
+{% for c in cams %}<tr><td>{{ c.name }}</td><td>{{ c.group }}</td><td class="small">{{ c.host }}:{{ c.rtsp_port }}{{ ' (агент)' if c.agent_id }}</td><td><i class="dot {{ c.status }}"></i>{{ c.status }}</td></tr>{% endfor %}</table>
+<h2>Оплаты</h2><table><tr><th>Дата</th><th>Тариф</th><th>Сумма</th><th>Дней</th><th>Комментарий</th></tr>
+{% for p in payments %}<tr><td>{{ p.created_at.strftime('%d.%m.%Y') }}</td><td>{{ p.plan.name if p.plan else '' }}</td><td>{{ '{:,.0f}'.format(p.amount).replace(',', ' ') }}</td><td>{{ p.days }}</td><td>{{ p.note }}</td></tr>{% else %}<tr><td colspan="5" class="muted">Нет оплат</td></tr>{% endfor %}</table>
+<h2>Последние события</h2>{% include "_events_table.html" %}
+{% endblock %}

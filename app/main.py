@@ -12,6 +12,7 @@ from .ai_client import ai
 from .config import settings
 from .db import Session, init_db
 from .ingest import handle_alarm, handle_log_line
+from .intel import client_ip
 from .models import SECURITY_KINDS, Agent, Camera, Event, Payment, Plan, Snapshot, Tenant, User, now
 from .monitor import set_status, store_snapshot, snapshot_path
 from .security import hash_password, verify_password
@@ -71,11 +72,6 @@ def render(request, name, **ctx):
 
 def flash(request, msg, kind="ok"):
     request.session["flash"] = [kind, msg]
-
-
-def client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")
 
 
 # ---------------------------------------------------------------- auth
@@ -188,7 +184,7 @@ async def camera_save(request: Request, user=Depends(client_user), s=Depends(db)
         http_port=int(f.get("http_port") or 0), rtsp_path=f.get("rtsp_path", "").strip() or "/",
         username=f.get("username", "").strip(), vendor=f.get("vendor", "generic"),
         agent_id=int(f["agent_id"]) if f.get("agent_id") else None, syslog_ip=f.get("syslog_ip", "").strip(),
-        enabled=f.get("enabled", "on") == "on",
+        enabled=f.get("enabled") == "on",
     )
     if not data["rtsp_path"].startswith("/"):
         data["rtsp_path"] = "/" + data["rtsp_path"]
