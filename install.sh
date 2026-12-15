@@ -3,6 +3,12 @@
 set -e
 cd "$(dirname "$0")"
 command -v docker >/dev/null || { echo "Устанавливаю Docker..."; curl -fsSL https://get.docker.com | sh; }
+# если у текущего пользователя нет доступа к docker — используем sudo и добавляем его в группу docker
+DOCKER="docker"
+if ! docker info >/dev/null 2>&1; then
+  DOCKER="sudo docker"
+  [ "$(id -u)" -ne 0 ] && sudo usermod -aG docker "$USER" 2>/dev/null && echo "Пользователь $USER добавлен в группу docker (заработает после перелогина)."
+fi
 
 if [ ! -f .env ]; then
   cp .env.example .env
@@ -20,10 +26,11 @@ s|^DATABASE_URL=.*|DATABASE_URL=postgresql+asyncpg://camnvr:$DBPW@db:5432/camnvr
   [ -n "$ATOK" ] && sed -i "s|^ADMIN_BOT_TOKEN=.*|ADMIN_BOT_TOKEN=$ATOK|" .env
   read -rp "Включить ИИ-поиск? Нужно ~3 ГБ диска и 2 ГБ RAM [y/N]: " AI || true
   if [[ "$AI" =~ ^[YyДд] ]]; then sed -i "s|^# AI_URL=|AI_URL=|" .env; echo "COMPOSE_PROFILES=ai" >> .env; fi
+  if [ -f cloudflare-tunnel.env ]; then cat cloudflare-tunnel.env >> .env; echo "Добавлены настройки Cloudflare Tunnel"; fi
   echo "Создан .env"
 fi
 
-docker compose up -d --build
+$DOCKER compose up -d --build
 . ./.env
 echo
 echo "================ Camera NVR запущен ================"
