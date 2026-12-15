@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}Camera NVR{% endblock %}</title><link rel="stylesheet" href="/static/style.css">
+<title>{% block title %}Camera NVR{% endblock %}</title><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23ef4444'/></svg>"></head>
 <body>{% set fl = request.session.pop('flash', None) %}
-{% if user %}<div class="layout"><aside class="side"><div class="brand"><i></i>Camera NVR</div>
+{% if user %}<div class="layout"><aside class="side" id="side"><div class="brand"><a href="/app" style="color:inherit;display:flex;gap:8px;align-items:center"><i></i>{{ settings.brand_name }}</a><button class="btn sec sm burger" onclick="document.getElementById('side').classList.toggle('open')">☰</button></div>
 <nav class="nav">{% set p = request.url.path %}
 {% if user.role == 'superadmin' %}
 <a href="/admin" class="{{ 'on' if p == '/admin' or p.startswith('/admin/tenants') }}">👥 Клиенты</a>
@@ -29,5 +29,5 @@
 {% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}
 {% block content %}{% endblock %}
 </main></div>
-{% else %}<div class="auth">{% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}{% block auth %}{% endblock %}</div>{% endif %}
+{% else %}<div class="auth-bg"></div><div class="auth">{% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}{% block auth %}{% endblock %}</div>{% endif %}
 </body></html>

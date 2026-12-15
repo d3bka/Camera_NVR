@@ -140,7 +140,12 @@ async def dashboard(request: Request, group: str = "", status: str = "", live: i
         Event.tenant_id == user.tenant_id, Event.kind.in_(SECURITY_KINDS[:-1]), Event.created_at > since))).scalar()
     stats = {"total": len(cams), "online": sum(c.status == "online" for c in cams),
              "offline": sum(c.status == "offline" for c in cams), "alerts": alerts}
+    from .models import TelegramChat
+
+    tg = (await s.execute(select(func.count(TelegramChat.id)).where(TelegramChat.tenant_id == user.tenant_id))).scalar()
+    protected = any(c.last_snapshot for c in cams) or stats["alerts"] > 0
     return render(request, "dashboard.html", user=user, cams=shown, groups=groups, group=group, status=status,
+                  tg=tg, protected=protected,
                   stats=stats, live=bool(live and settings.live_url))
 
 
@@ -209,6 +214,50 @@ async def camera_save(request: Request, user=Depends(client_user), s=Depends(db)
     await s.commit()
     flash(request, "Сохранено")
     return RedirectResponse("/app", 303)
+
+
+@app.post("/api/cameras/test")
+async def camera_test(request: Request, user=Depends(client_user), s=Depends(db)):
+    """Check a camera from the server before saving: ports + one snapshot."""
+    import base64
+    import tempfile
+
+    from urllib.parse import quote
+
+    from .monitor import grab_snapshot, tcp_check
+
+    f = await request.form()
+    host = (f.get("host") or "").strip()
+    if not host:
+        return {"ok": False, "msg": "Укажите IP или домен"}
+    if f.get("agent_id"):
+        return {"ok": True, "msg": "Камера за агентом: её проверит агент после сохранения (статус появится через минуту)."}
+    password = f.get("password") or ""
+    if not password and f.get("id"):
+        cam = await own_camera(s, user, int(f["id"]))
+        password = cam.password
+    rtsp_port, http_port = int(f.get("rtsp_port") or 554), int(f.get("http_port") or 0)
+    path = f.get("rtsp_path") or "/"
+    rtsp_ok = await tcp_check(host, rtsp_port)
+    http_ok = bool(http_port) and await tcp_check(host, http_port)
+    res = {"rtsp": rtsp_ok, "http": http_ok, "image": None}
+    if rtsp_ok:
+        user_ = f.get("username") or ""
+        cred = f"{quote(user_, safe='')}:{quote(password, safe='')}@" if user_ else ""
+        url = f"rtsp://{cred}{host}:{rtsp_port}{path if path.startswith('/') else '/' + path}"
+        with tempfile.TemporaryDirectory() as d:
+            out = f"{d}/t.jpg"
+            if await grab_snapshot(url, out, timeout=15):
+                res["image"] = "data:image/jpeg;base64," + base64.b64encode(open(out, "rb").read()).decode()
+    if res["image"]:
+        res.update(ok=True, msg="✅ Камера доступна, видео получено.")
+    elif rtsp_ok:
+        res.update(ok=False, msg="⚠️ Порт RTSP открыт, но видео не получено. Проверьте логин, пароль и RTSP-путь.")
+    elif http_ok:
+        res.update(ok=False, msg="⚠️ Веб-порт доступен, RTSP-порт закрыт. Пробросьте RTSP-порт на роутере.")
+    else:
+        res.update(ok=False, msg="❌ Камера не отвечает с сервера. Проверьте IP и проброс портов или используйте агента.")
+    return res
 
 
 def channel_path(vendor: str, path: str, ch: int) -> str:

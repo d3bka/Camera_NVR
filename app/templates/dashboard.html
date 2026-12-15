@@ -1,33 +1,48 @@
-{% extends "base.html" %}{% block content %}
-<div class="top"><h1>📺 {{ group or 'Все камеры' }} <span class="muted small">{{ cams|length }} камер</span></h1>
+{% extends "base.html" %}{% block content %}{% set t = user.tenant %}
+<div class="topbar">
+<div class="q"><input id="q" placeholder="Поиск камеры по названию или объекту…" autocomplete="off"></div>
 <div class="pill">
-<a href="?group={{ group|urlencode }}" class="{{ 'on' if not status }}">Все</a>
-<a href="?group={{ group|urlencode }}&status=online" class="{{ 'on' if status == 'online' }}">🟢 Работают</a>
-<a href="?group={{ group|urlencode }}&status=offline" class="{{ 'on' if status == 'offline' }}">🔴 Не работают</a>
-<select id="size" style="width:auto;padding:4px 8px"><option value="320px">Крупно</option><option value="220px" selected>Средне</option><option value="140px">Мелко</option><option value="90px">400+</option></select>
-{% if settings.live_url %}<a class="btn sm {{ '' if live else 'sec' }}" href="?group={{ group|urlencode }}&status={{ status }}&live={{ 0 if live else 1 }}">🔴 Живое видео</a>{% endif %}
-<a class="btn sm" href="/cameras/new">➕ Камера</a></div></div>
+<a href="?group={{ group|urlencode }}" class="{{ 'on' if not status }}">Все <b>{{ stats.total }}</b></a>
+<a href="?group={{ group|urlencode }}&status=online" class="{{ 'on' if status == 'online' }}">🟢 {{ stats.online }}</a>
+<a href="?group={{ group|urlencode }}&status=offline" class="{{ 'on' if status == 'offline' }}">🔴 {{ stats.offline }}</a></div>
+<select id="size" style="width:auto;padding:6px 8px" title="Размер плиток"><option value="320px">▣ Крупно</option><option value="220px" selected>▦ Средне</option><option value="140px">▩ Мелко</option><option value="90px">⣿ 400+</option></select>
+{% if settings.live_url %}<a class="btn sm {{ '' if live else 'sec' }}" href="?group={{ group|urlencode }}&status={{ status }}&live={{ 0 if live else 1 }}">🔴 {{ 'Выключить видео' if live else 'Живое видео' }}</a>{% endif %}
+<a class="btn sm" href="/cameras/new">➕ Камера</a>
+<span style="flex:1"></span>
+{% if not tg %}<a class="chip warn" href="/settings">📲 Telegram не подключён</a>{% else %}<span class="chip ok">📲 Telegram подключён</span>{% endif %}
+<a class="chip {{ 'bad' if not t.is_active else 'warn' if t.days_left < 4 else '' }}" href="/billing">{{ '🆓 Пробный' if t.on_trial else '💳 ' ~ (t.plan.name if t.plan else '') }} · {{ [t.days_left, 0]|max }} дн.</a>
+</div>
+
+{% if not stats.total or not tg or not protected %}
+<div class="onb">
+<a href="/cameras/new" class="{{ 'done' if stats.total }}"><i>{{ '✅' if stats.total else '①' }}</i><b>Добавьте камеры</b><span>IP камеры или регистратора, логин и пароль. NVR на N каналов — одним шагом.</span></a>
+<a href="/settings" class="{{ 'done' if tg }}"><i>{{ '✅' if tg else '②' }}</i><b>Подключите Telegram</b><span>Одна кнопка: тревоги придут вам и охране.</span></a>
+<a href="{{ '/cameras/' ~ cams[0].id if cams else '/cameras/new' }}" class="{{ 'done' if protected }}"><i>{{ '✅' if protected else '③' }}</i><b>Включите защиту</b><span>Шлюз, syslog и тревоги камер: увидите, кто подбирает пароль.</span></a>
+</div>{% endif %}
+
 <div class="cards">
 <div class="card"><b>{{ stats.total }}</b><span>Всего камер</span></div>
 <div class="card"><b style="color:var(--ok)">{{ stats.online }}</b><span>Работают</span></div>
-<div class="card"><b style="color:var(--bad)">{{ stats.offline }}</b><span>Не работают</span></div>
-<div class="card"><b style="color:var(--warn)">{{ stats.alerts }}</b><span>Атак за 24 ч</span></div>
-<div class="card"><b>{{ user.tenant.days_left if user.tenant.is_active else 0 }}</b><span>Дней подписки</span></div></div>
-{% if not cams %}<div class="card"><h2 style="margin-top:0">Добавьте первую камеру</h2>
-<p class="muted">Поддерживаются любые IP-камеры и регистраторы с RTSP/ONVIF: Hikvision, Dahua, Uniview, Reolink, TP-Link, Axis и другие. Камера может быть доступна из интернета напрямую или через агента в вашей локальной сети.</p>
-<a class="btn" href="/cameras/new">➕ Добавить камеру / NVR</a></div>{% endif %}
+<a class="card" href="?status=offline" style="color:inherit;text-decoration:none"><b style="color:var(--bad)">{{ stats.offline }}</b><span>Не работают →</span></a>
+<a class="card" href="/events" style="color:inherit;text-decoration:none"><b style="color:var(--warn)">{{ stats.alerts }}</b><span>Атак за 24 ч →</span></a></div>
+
+<div class="top" style="margin-bottom:10px"><h1 style="font-size:18px">📺 {{ group or 'Все камеры' }} <span class="muted small">{{ cams|length }}</span></h1></div>
+{% if not cams and stats.total %}<p class="muted">Нет камер по этому фильтру.</p>{% endif %}
 <div class="grid" id="grid">
-{% for c in cams %}<a class="tile {{ c.status }}" href="/cameras/{{ c.id }}" title="{{ c.name }} — {{ c.host }}">
-{% if live and loop.index <= 16 and c.status == 'online' and not c.agent_id %}<div class="lv" data-id="{{ c.id }}" style="width:100%;height:100%"></div>{% else %}<img loading="lazy" data-src="/media/{{ c.last_snapshot }}" src="{{ '/media/' ~ c.last_snapshot if c.last_snapshot else '/static/nosignal.svg' }}" alt="">{% endif %}
-{% if c.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% endif %}
+{% for c in cams %}<a class="tile {{ c.status }}" href="/cameras/{{ c.id }}" data-name="{{ (c.name ~ ' ' ~ c.group)|lower }}" title="{{ c.name }} — {{ c.host }}">
+{% if live and loop.index <= 16 and c.status == 'online' and not c.agent_id %}<div class="lv" data-id="{{ c.id }}" style="width:100%;height:100%"></div>{% else %}<img loading="lazy" src="{{ '/media/' ~ c.last_snapshot if c.last_snapshot else '/static/nosignal.svg' }}" alt="">{% endif %}
+{% if c.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% elif c.status == 'online' %}<span class="rec">REC</span>{% endif %}
+<div class="hov"><span>Открыть →</span></div>
 <div class="cap"><span><i class="dot {{ c.status }}"></i>{{ c.name }}</span><span class="muted">{{ c.group }}</span></div></a>{% endfor %}
 </div>
 <script>
-const g=document.getElementById('grid'),sz=document.getElementById('size');
+const g=document.getElementById('grid'),sz=document.getElementById('size'),q=document.getElementById('q');
 sz.value=localStorage.tile||'220px';g.style.setProperty('--tile',sz.value);
 sz.onchange=()=>{localStorage.tile=sz.value;g.style.setProperty('--tile',sz.value)};
-{% if not live %}setInterval(()=>location.reload(),60000);{% endif %}
-</script>{% if live %}<p class="small muted">Живое видео показывается для первых 16 камер страницы, выберите объект слева.</p>
+q.oninput=()=>{const v=q.value.toLowerCase().trim();g.querySelectorAll('.tile').forEach(t=>t.style.display=!v||t.dataset.name.includes(v)?'':'none')};
+addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==q){e.preventDefault();q.focus()}});
+{% if not live %}setInterval(()=>{if(!q.value)location.reload()},60000);{% endif %}
+</script>{% if live %}<p class="small muted">Живое видео показывается для первых 16 камер страницы. Выберите объект слева.</p>
 <script type="module">import '/live/video-stream.js';
 document.querySelectorAll('.lv').forEach(d=>{const v=document.createElement('video-stream');v.mode='mse';v.style.cssText='width:100%;height:100%;display:block';v.src=new URL('/live/ws/'+d.dataset.id,location.href);d.appendChild(v)});</script>{% endif %}
 {% endblock %}

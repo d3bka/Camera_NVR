@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block auth %}
-<div class="brand" style="justify-content:center;font-size:22px;margin:20px"><i></i>Camera NVR</div>
+<a href="/" class="brand" style="justify-content:center;font-size:22px;margin:20px;color:var(--text)"><i></i>{{ settings.brand_name }}</a>
 <form class="f" method="post" action="/register"><h1>Регистрация</h1>
 <p class="muted">{{ settings.trial_days }} дней бесплатно, без карты. Мониторинг камер, защита от взлома, Telegram-уведомления, ИИ-поиск.</p>
 <label>Компания / объект</label><input name="company" required>
