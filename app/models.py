@@ -8,6 +8,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .db import Base
 
 
+SECURITY_KINDS = ("bruteforce", "login_failed", "unknown_access", "camera_alarm", "access")
+
+
 def now() -> datetime:
     return datetime.now(timezone.utc)
 
