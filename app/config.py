@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     syslog_port: int = 5514
     geoip: bool = True
 
+    # live video (bundled go2rtc); empty = snapshots only
+    live_url: str = ""
+
     # AI
     ai_url: str = ""  # e.g. http://ai:8001 ; empty = AI search disabled
     ai_tamper_detection: bool = True

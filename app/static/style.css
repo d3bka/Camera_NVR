@@ -1,6 +1,6 @@
 :root{--bg:#0d1117;--panel:#151b24;--panel2:#1c2430;--line:#263041;--text:#e6edf3;--mut:#8b98a9;--acc:#3b82f6;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b}
 *{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline}a.tile:hover{text-decoration:none;border-color:var(--acc)}
 .layout{display:flex;min-height:100vh}
 .side{width:230px;background:var(--panel);border-right:1px solid var(--line);padding:16px 12px;position:sticky;top:0;height:100vh;overflow:auto;flex-shrink:0}
 .brand{font-weight:700;font-size:17px;margin:0 6px 18px;display:flex;gap:8px;align-items:center}
@@ -20,7 +20,7 @@ h1{font-size:20px;margin:0 0 16px}h2{font-size:16px;margin:24px 0 10px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
 .card b{font-size:24px;display:block}.card span{color:var(--mut);font-size:12px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile,220px),1fr));gap:6px}
-.tile{position:relative;background:#000;border-radius:6px;overflow:hidden;aspect-ratio:16/9;border:1px solid var(--line)}
+.tile{color:var(--text);position:relative;background:#000;border-radius:6px;overflow:hidden;aspect-ratio:16/9;border:1px solid var(--line)}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
 .tile .cap{position:absolute;left:0;right:0;bottom:0;padding:4px 7px;font-size:12px;background:linear-gradient(transparent,#000c);display:flex;justify-content:space-between;gap:6px}
 .tile .cap span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

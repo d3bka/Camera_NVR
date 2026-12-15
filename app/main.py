@@ -128,7 +128,7 @@ async def logout(request: Request):
 
 # ---------------------------------------------------------------- client pages
 @app.get("/", response_class=HTMLResponse)
-async def dashboard(request: Request, group: str = "", status: str = "", user=Depends(client_user), s=Depends(db)):
+async def dashboard(request: Request, group: str = "", status: str = "", live: int = 0, user=Depends(client_user), s=Depends(db)):
     cams = (await s.execute(select(Camera).where(Camera.tenant_id == user.tenant_id)
                             .order_by(Camera.group, Camera.name))).scalars().unique().all()
     groups: dict[str, list] = {}
@@ -141,7 +141,7 @@ async def dashboard(request: Request, group: str = "", status: str = "", user=De
     stats = {"total": len(cams), "online": sum(c.status == "online" for c in cams),
              "offline": sum(c.status == "offline" for c in cams), "alerts": alerts}
     return render(request, "dashboard.html", user=user, cams=shown, groups=groups, group=group, status=status,
-                  stats=stats)
+                  stats=stats, live=bool(live and settings.live_url))
 
 
 @app.get("/cameras/new", response_class=HTMLResponse)
@@ -480,3 +480,6 @@ async def health():
 
 
 from . import admin  # noqa: E402,F401  (registers /admin routes)
+from .live import register as _register_live  # noqa: E402
+
+_register_live(app)

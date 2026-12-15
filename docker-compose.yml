@@ -45,6 +45,11 @@ services:
     <<: *app
     command: ["python", "-m", "app.bots"]
 
+  live:           # live video: RTSP -> browser (internal only, accessed through web with login)
+    <<: *app
+    command: ["go2rtc", "-config", "/srv/go2rtc.yaml"]
+    depends_on: []
+
   ai:             # optional: AI smart search (docker compose --profile ai up -d)
     build: ./ai
     image: camnvr-ai

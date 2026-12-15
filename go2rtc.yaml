@@ -1,0 +1,11 @@
+# go2rtc: converts camera RTSP to browser video. Only reachable inside docker network.
+api:
+  listen: ":1984"
+rtsp:
+  listen: ""
+webrtc:
+  listen: ""
+srtp:
+  listen: ""
+log:
+  level: warn

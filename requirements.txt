@@ -12,3 +12,4 @@ httpx==0.28.1
 user-agents==2.2.0
 aiogram==3.17.0
 pillow==11.1.0
+websockets==14.1
