@@ -25,8 +25,18 @@ s|^DATABASE_URL=.*|DATABASE_URL=postgresql+asyncpg://camnvr:$DBPW@db:5432/camnvr
   read -rp "Токен бота суперадмина (Enter — использовать клиентского): " ATOK || true
   [ -n "$ATOK" ] && sed -i "s|^ADMIN_BOT_TOKEN=.*|ADMIN_BOT_TOKEN=$ATOK|" .env
   read -rp "Включить ИИ-поиск? Нужно ~3 ГБ диска и 2 ГБ RAM [y/N]: " AI || true
-  if [[ "$AI" =~ ^[YyДд] ]]; then sed -i "s|^# AI_URL=|AI_URL=|" .env; echo "COMPOSE_PROFILES=ai" >> .env; fi
-  if [ -f cloudflare-tunnel.env ]; then cat cloudflare-tunnel.env >> .env; echo "Добавлены настройки Cloudflare Tunnel"; fi
+  PROFILES=""
+  if [[ "$AI" =~ ^[YyДд] ]]; then sed -i "s|^# AI_URL=|AI_URL=|" .env; PROFILES="ai"; fi
+  if [ -f cloudflare-tunnel.env ]; then
+    grep -v '^COMPOSE_PROFILES=' cloudflare-tunnel.env >> .env
+    PROFILES="${PROFILES:+$PROFILES,}tunnel"
+    echo "Добавлены настройки Cloudflare Tunnel"
+  fi
+  # свободные порты (если 8000/8080 заняты другими сервисами)
+  for v in "WEB_PORT 8000" "GATEWAY_PORT 8080"; do set -- $v; P=$2
+    while (ss -ltn 2>/dev/null | grep -q ":$P ") ; do P=$((P+10000)); done
+    echo "$1=$P" >> .env; done
+  [ -n "$PROFILES" ] && echo "COMPOSE_PROFILES=$PROFILES" >> .env
   echo "Создан .env"
 fi
 
