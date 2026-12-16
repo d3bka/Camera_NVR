@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -725,6 +725,7 @@ class HikRTSP:
         self.buf, self.cseq, self.auth, self.session = b"", 0, None, None
         self.aes = hik_aes(code) if code else None
         self.checked = False
+        self.dup = None
         head, sdp = self.request("DESCRIBE", self.uri, "Accept: application/sdp\r\n")
         m = _re.search(r"^Content-Base:\s*(\S+)", head, _re.I | _re.M)
         base = m.group(1) if m else self.uri
@@ -827,6 +828,12 @@ class HikRTSP:
     def _emit(self, hdr, body, enc, out):
         if enc and self.aes:
             body = self._decrypt(body)
+            # Some firmware (HIK Media Server V4.x) encrypts the whole NAL unit, its header included: the plaintext
+            # then repeats the header. Decided once per stream on the first encrypted unit.
+            if self.dup is None and len(body) > len(hdr):
+                self.dup = bytes(body[:len(hdr)]) == bytes(hdr)
+            if self.dup:
+                body = body[len(hdr):]
         nal = bytes(hdr) + bytes(body)
         if not self.hevc and nal and nal[0] & 0x1F == 5 and not self.checked:
             self.checked = True
