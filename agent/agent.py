@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -57,8 +57,30 @@ def check(cam):
             (bool(cam.get("http_port")) and tcp_ok(cam["host"], cam["http_port"]))}
 
 
+FFMPEG = None
+
+
+def find_ffmpeg(explicit=""):
+    """ffmpeg from --ffmpeg / FFMPEG env, PATH, or typical Windows install folders (winget, choco, scoop, C:\\ffmpeg)."""
+    import glob
+
+    cands = [explicit, os.getenv("FFMPEG", ""), shutil.which("ffmpeg") or ""]
+    if os.name == "nt":
+        la, pf = os.getenv("LOCALAPPDATA", ""), os.getenv("ProgramFiles", r"C:\Program Files")
+        cands += [os.path.join(la, "Microsoft", "WinGet", "Links", "ffmpeg.exe")]
+        cands += sorted(glob.glob(os.path.join(la, "Microsoft", "WinGet", "Packages", "*FFmpeg*", "**", "bin", "ffmpeg.exe"),
+                                  recursive=True), reverse=True)
+        cands += [os.path.join(pf, "ffmpeg", "bin", "ffmpeg.exe"), r"C:\ffmpeg\bin\ffmpeg.exe",
+                  r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+                  os.path.join(os.path.expanduser("~"), "scoop", "shims", "ffmpeg.exe")]
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return None
+
+
 def snapshot(cam):
-    ff = shutil.which("ffmpeg")
+    ff = FFMPEG
     if not ff:
         return None
     fd, path = tempfile.mkstemp(suffix=".jpg")
@@ -267,10 +289,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", default=os.getenv("SERVER", ""))
     ap.add_argument("--token", default=os.getenv("TOKEN", ""))
+    ap.add_argument("--ffmpeg", default="", help="path to ffmpeg(.exe) if it is not found automatically")
     ap.add_argument("--syslog-port", type=int, default=int(os.getenv("SYSLOG_PORT", "5514")))
     a = ap.parse_args()
     if not a.server or not a.token:
         sys.exit("usage: camnvr_agent.py --server URL --token TOKEN")
+    global FFMPEG
+    FFMPEG = find_ffmpeg(a.ffmpeg)
     threading.Thread(target=syslog_server, args=(a.syslog_port,), daemon=True).start()
     threading.Thread(target=log_forwarder, args=(a.server, a.token), daemon=True).start()
     def job_poller():  # quick reaction to "import channels from NVR" requests
@@ -288,7 +313,7 @@ def main():
     threading.Thread(target=job_poller, daemon=True).start()
     pool = ThreadPoolExecutor(32)
     last_snap = 0.0
-    print(f"[agent] v{VERSION} started, server {a.server}; ffmpeg: {bool(shutil.which('ffmpeg'))}")
+    print(f"[agent] v{VERSION} started, server {a.server}; ffmpeg: {FFMPEG or 'НЕ НАЙДЕН — кадров не будет (укажите --ffmpeg путь)'}")
     while True:
         interval = 30
         try:
