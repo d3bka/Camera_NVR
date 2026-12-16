@@ -1,104 +1,114 @@
-// Camera NVR live player: MSE (fMP4 over WebSocket) with automatic MJPEG fallback.
-// Own implementation (no go2rtc player): 'sequence' mode = no timestamp gaps, and every failure is reported.
-const CANDIDATES = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'];
+// Camera NVR live player.
+// 1) MP4: camera stream remuxed (no re-encoding, full fps) by ffmpeg on the agent/server -> WebSocket -> MSE.
+// 2) Fallback: JPEG frames straight from the camera/NVR over plain HTTPS.
 const MS = window.ManagedMediaSource || window.MediaSource;
+
+function findBox(u8, name) {
+  const a = name.charCodeAt(0), b = name.charCodeAt(1), c = name.charCodeAt(2), d = name.charCodeAt(3);
+  for (let i = 4; i < u8.length - 4; i++) if (u8[i] === a && u8[i + 1] === b && u8[i + 2] === c && u8[i + 3] === d) return i;
+  return -1;
+}
+function codecOf(init) {
+  const h = x => x.toString(16).padStart(2, '0');
+  const i = findBox(init, 'avcC');
+  if (i > 0) return `avc1.${h(init[i + 5])}${h(init[i + 6])}${h(init[i + 7])}`;
+  if (findBox(init, 'hvcC') > 0) return 'hvc1.1.6.L120.90';
+  return 'avc1.640029';
+}
 
 export class LivePlayer {
   constructor(box, cid, opts = {}) {
-    this.box = box; this.cid = cid; this.fallbackAfter = opts.fallbackAfter || 8000;
-    this.st = {mode: 'mse', rx: 0, frames: 0, err: '', codec: ''};
-    this.variant = '';  // '' camera stream as is, 't' H.264 transcode on the server
-    this.closed = false;
-    this.start();
+    this.box = box; this.cid = cid;
+    this.hi = opts.hi !== undefined ? opts.hi : box.clientWidth > 900;  // big view: main (full quality) stream
+    this.st = {mode: 'mp4', rx: 0, frames: 0, err: '', codec: '', srv: 0};
+    this.closed = false; this.attempts = 0;
+    MS ? this.start() : this.jpeg('браузер без MediaSource');
     this.timer = setInterval(() => this.watch(), 1000);
   }
-  wsUrl(q = '') { return location.origin.replace(/^http/, 'ws') + '/live/ws/' + this.cid + q; }
   start() {
-    if (!MS) return this.jpeg('браузер без MediaSource');
-    this.st.mode = 'mse';
+    this.attempts++;
     const v = this.video = document.createElement('video');
-    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block'; v.muted = true; v.playsInline = true; v.autoplay = true; v.controls = false;
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
+    v.muted = true; v.playsInline = true; v.autoplay = true; v.controls = false; v.disableRemotePlayback = true;
     this.box.appendChild(v);
     const ms = this.ms = new MS();
-    v.disableRemotePlayback = true;
     if (window.ManagedMediaSource && MS === window.ManagedMediaSource) v.srcObject = ms; else v.src = URL.createObjectURL(ms);
-    this.t0 = Date.now(); this.queue = [];
+    v.onerror = () => this.fail('видео: ' + (v.error ? v.error.code + ' ' + (v.error.message || '') : 'ошибка'));
+    this.t0 = Date.now(); this.queue = []; this.sb = null; this.liveAt = 0;
     ms.addEventListener('sourceopen', () => {
-      const ws = this.ws = new WebSocket(this.wsUrl('?v=' + this.variant)); ws.binaryType = 'arraybuffer';
-      ws.onopen = () => {
-        const codecs = CANDIDATES.filter(c => MS.isTypeSupported(`video/mp4; codecs="${c}"`)).join();
-        ws.send(JSON.stringify({type: 'mse', value: codecs}));
-      };
+      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + `/live/mp4/${this.cid}?q=${this.hi ? 'hi' : 'lo'}`);
+      ws.binaryType = 'arraybuffer';
       ws.onmessage = ev => {
         if (typeof ev.data === 'string') {
           const m = JSON.parse(ev.data);
-          if (m.type === 'mse') {
-            this.st.codec = m.value;
-            try { this.sb = ms.addSourceBuffer(m.value); this.sb.mode = 'sequence'; }
-            catch (e) { return this.fail('кодек не поддерживается браузером: ' + m.value); }
-            this.sb.addEventListener('updateend', () => this.pump());
-            this.sb.addEventListener('error', () => this.fail('ошибка декодера'));
-            v.onerror = () => this.fail('видео: ' + (v.error ? v.error.code + ' ' + (v.error.message || '') : 'ошибка'));
-          } else if (m.type === 'error') this.fail('go2rtc: ' + m.value);
+          if (m.type === 'status') { this.st.srv = m.bytes; if (m.error) this.st.err = m.error; }
           return;
         }
-        this.st.rx += ev.data.byteLength; this.queue.push(new Uint8Array(ev.data)); this.pump();
+        const u8 = new Uint8Array(ev.data); this.st.rx += u8.length;
+        if (findBox(u8.subarray(0, 16), 'ftyp') === 4) {  // (new) init segment
+          const codec = codecOf(u8);
+          if (this.sb) { if (this.st.codec !== codec) return this.restart('новый поток'); this.queue.push(u8); return this.pump(); }
+          this.st.codec = codec;
+          const type = `video/mp4; codecs="${codec}"`;
+          if (!MS.isTypeSupported(type)) return this.fail('браузер не умеет ' + codec + (codec.startsWith('hvc') ? ' (H.265: включите H.264 в NVR)' : ''));
+          try { this.sb = ms.addSourceBuffer(type); this.sb.mode = 'sequence'; } catch (e) { return this.fail('addSourceBuffer: ' + e.name); }
+          this.sb.addEventListener('updateend', () => this.pump());
+        }
+        this.queue.push(u8); this.pump();
       };
-      ws.onclose = ev => { if (!this.closed && this.st.mode === 'mse') { this.st.err = 'соединение закрыто (' + ev.code + ')'; this.retry(); } };
+      ws.onclose = () => { if (!this.closed && this.st.mode === 'mp4') this.restart('соединение закрыто'); };
     }, {once: true});
   }
   pump() {
     const sb = this.sb, v = this.video;
-    if (!sb || sb.updating || !this.queue.length) return;
+    if (!sb || sb.updating || !this.queue.length || !this.ms || this.ms.readyState !== 'open') return;
+    const b = sb.buffered;
+    if (b.length && v.currentTime - b.start(0) > 15) { try { sb.remove(b.start(0), v.currentTime - 5); return; } catch (e) {} }
     let n = 0; for (const q of this.queue) n += q.length;
     const buf = new Uint8Array(n); let o = 0;
     for (const q of this.queue) { buf.set(q, o); o += q.length; }
     this.queue = [];
-    try {
-      const b = sb.buffered;
-      if (b.length && b.end(b.length - 1) - b.start(0) > 20) { sb.remove(b.start(0), b.end(b.length - 1) - 8); this.queue.unshift(buf); return; }
-      sb.appendBuffer(buf);
-    } catch (e) { this.fail('appendBuffer: ' + e.name); return; }
-    if (v.buffered.length) {
-      const end = v.buffered.end(v.buffered.length - 1), start = v.buffered.start(0);
-      if (v.currentTime < start || end - v.currentTime > 3) v.currentTime = Math.max(start, end - 0.4);
-      if (v.paused) v.play().catch(() => {});
-    }
+    try { sb.appendBuffer(buf); } catch (e) { this.fail('appendBuffer: ' + e.name); }
   }
   watch() {
     if (!this.box.isConnected) return this.destroy();
     const v = this.video;
-    if (this.st.mode === 'mse' && v) {
-      if (v.readyState >= 2) { if (v.currentTime !== this.lastT) { this.lastT = v.currentTime; this.st.frames++; this.liveAt = Date.now(); this.st.err = ''; } }
-      if (v.paused && v.readyState >= 2) v.play().catch(() => {});
-      const idle = Date.now() - (this.liveAt || this.t0);
-      if (idle > (this.variant ? 12000 : 6000)) this.fail(this.st.err || (this.st.rx ? 'MSE: данные есть, кадров нет' : 'MSE: нет данных'));
+    if (this.st.mode !== 'mp4' || !v) return;
+    const b = v.buffered;
+    if (b.length) {
+      const start = b.start(0), end = b.end(b.length - 1);
+      if (v.currentTime < start) v.currentTime = start;
+      // stay live: jump if we fell behind, otherwise play slightly faster to catch up
+      if (end - v.currentTime > 3) v.currentTime = end - 0.5;
+      v.playbackRate = end - v.currentTime > 1.2 ? 1.1 : 1;
+      if (v.paused) v.play().catch(() => {});
     }
+    if (v.readyState >= 2 && v.currentTime !== this.lastT) { this.lastT = v.currentTime; this.liveAt = Date.now(); this.st.frames++; }
+    // no picture for 15 s (first keyframe can take a few seconds): use JPEG frames
+    if (Date.now() - (this.liveAt || this.t0) > 15000) this.fail(this.st.err || (this.st.rx ? 'данные есть, кадров нет' : 'видео не пришло'));
   }
-  get live() { return this.st.mode === 'jpeg' ? Date.now() - (this.liveAt || 0) < 5000 : Date.now() - (this.liveAt || 0) < 4000; }
+  get live() { return Date.now() - (this.liveAt || 0) < (this.st.mode === 'jpeg' ? 5000 : 4000); }
   info() {
     const v = this.video, b = v && v.buffered; let r = '';
     if (b) for (let i = 0; i < b.length; i++) r += b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1) + ' ';
-    return `режим ${this.st.mode.toUpperCase()}${this.variant && this.st.mode === 'mse' ? '+перекодирование' : ''} · браузер получил ${Math.round(this.st.rx / 1024)} КБ` +
-      (this.st.codec ? ` · ${this.st.codec}` : '') + (v ? ` · rs=${v.readyState} t=${v.currentTime.toFixed(1)} buf=${r || 'пусто'}` : '') +
-      (this.st.err ? ` · ${this.st.err}` : '');
+    return `режим ${this.st.mode.toUpperCase()}${this.hi ? ' HD' : ''} · браузер получил ${Math.round(this.st.rx / 1024)} КБ` +
+      (this.st.srv ? ` · сервер получил ${Math.round(this.st.srv / 1024)} КБ` : '') + (this.st.codec ? ` · ${this.st.codec}` : '') +
+      (v ? ` · rs=${v.readyState} t=${v.currentTime.toFixed(1)} buf=${r || 'пусто'}` : '') + (this.st.err ? ` · ${this.st.err}` : '');
   }
-  fail(msg) {
-    this.st.err = msg;
-    if (this.st.mode !== 'mse') return;
-    if (!this.variant && MS && /codecs not matched/.test(msg)) {  // H.265 etc.: let the server re-encode to H.264
-      this.teardown(); this.variant = 't'; this.st.rx = 0; this.st.codec = ''; this.liveAt = 0; this.start(); return;
-    }
-    this.jpeg(msg);
+  restart(why) {
+    this.st.err = why; this.teardown();
+    if (this.closed) return;
+    if (this.attempts >= 3 && !this.everLive) return this.jpeg(why);
+    setTimeout(() => { if (!this.closed && this.st.mode === 'mp4') this.start(); }, 2000);
   }
-  retry() { if (this.retrying) return; this.retrying = true; setTimeout(() => { this.retrying = false; if (this.closed || this.st.mode !== 'mse') return; this.teardown(); this.start(); }, 3000); }
+  fail(msg) { if (this.st.mode !== 'mp4') return; this.st.err = msg; this.jpeg(msg); }
   teardown() {
+    if (this.liveAt) this.everLive = true;
     if (this.ws) { this.ws.onclose = null; this.ws.onmessage = null; try { this.ws.close(); } catch (e) {} this.ws = null; }
     if (this.video) { this.video.onerror = null; this.video.removeAttribute('src'); this.video.load(); this.video.remove(); this.video = null; }
-    this.sb = null; this.ms = null;
+    this.sb = null; this.ms = null; this.queue = [];
   }
-  mjpeg(reason) { this.jpeg(reason); }
-  // Most robust mode: single JPEG frames straight from the camera/NVR over plain HTTPS requests.
+  // Fallback: single JPEG frames straight from the camera/NVR over plain HTTPS requests.
   jpeg(reason) {
     if (this.st.mode === 'jpeg') return;
     this.teardown();
@@ -109,15 +119,14 @@ export class LivePlayer {
       while (!this.closed) {
         const t = Date.now();
         try {
-          const r = await fetch('/live/frame/' + this.cid + '?t=' + t, {cache: 'no-store', credentials: 'same-origin'});
+          const r = await fetch(`/live/frame/${this.cid}?hi=${this.hi ? 1 : 0}&t=${t}`, {cache: 'no-store', credentials: 'same-origin'});
           if (!r.ok) throw new Error('HTTP ' + r.status);
           const blob = await r.blob(); this.st.rx += blob.size;
           const url = URL.createObjectURL(blob);
           await new Promise(res => { img.onload = img.onerror = res; img.src = url; });
-          URL.revokeObjectURL(url); this.liveAt = Date.now(); this.st.frames++; this.st.err = '';
+          URL.revokeObjectURL(url); this.liveAt = Date.now(); this.st.frames++;
         } catch (e) { this.st.err = 'кадр: ' + e.message; await new Promise(r => setTimeout(r, 2000)); }
-        const big = this.box.clientWidth > 700;  // enlarged camera: faster
-        await new Promise(r => setTimeout(r, Math.max(0, (big ? 300 : 900) - (Date.now() - t))));
+        await new Promise(r => setTimeout(r, Math.max(0, (this.hi ? 150 : 700) - (Date.now() - t))));
       }
     };
     loop();

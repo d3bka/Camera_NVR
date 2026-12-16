@@ -572,6 +572,9 @@ from .live import register as _register_live, register_frames as _register_frame
 
 _register_live(app)
 _register_frames(app)
+from .mp4live import register as _register_mp4  # noqa: E402
+
+_register_mp4(app)
 from . import site  # noqa: E402,F401  (public website: landing, legal pages)
 from . import importer  # noqa: E402,F401  (import cameras from NVR)
 from . import relay  # noqa: E402,F401  (live video for cameras behind an agent)

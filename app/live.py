@@ -170,14 +170,15 @@ def _picture_paths(cam: Camera) -> list[str]:
     return out
 
 
-async def grab_frame(cam: Camera) -> bytes | None:
+async def grab_frame(cam: Camera, hi: bool = False) -> bytes | None:
     now_ = _time.time()
-    hit = _frame_cache.get(cam.id)
+    ck = (cam.id, hi)
+    hit = _frame_cache.get(ck)
     if hit and now_ - hit[0] < 0.25:  # several viewers share one request
         return hit[1]
-    lock = _frame_locks.setdefault(cam.id, asyncio.Lock())
+    lock = _frame_locks.setdefault(ck, asyncio.Lock())
     async with lock:
-        hit = _frame_cache.get(cam.id)
+        hit = _frame_cache.get(ck)
         if hit and _time.time() - hit[0] < 0.25:
             return hit[1]
         http_port = cam.http_port or 80
@@ -188,16 +189,18 @@ async def grab_frame(cam: Camera) -> bytes | None:
         else:
             base = f"http://{cam.host}:{http_port}"
         key = (base, cam.username, cam.password, cam.rtsp_path)
-        entry = _frame_clients.get(cam.id)
+        entry = _frame_clients.get(ck)
         if not entry or entry[0] != key:
             if entry:
                 await entry[1].aclose()
             client = httpx.AsyncClient(auth=httpx.DigestAuth(cam.username, cam.password) if cam.username else None,
                                        timeout=httpx.Timeout(10, connect=25), trust_env=False,
                                        limits=httpx.Limits(max_keepalive_connections=1, max_connections=2))
-            entry = _frame_clients[cam.id] = (key, client, None)
+            entry = _frame_clients[ck] = (key, client, None)
         _, client, good = entry
         paths = [good] if good else _picture_paths(cam)
+        if hi and not good:  # full quality picture first (main stream = X01)
+            paths = sorted(paths, key=lambda x: 0 if "01/picture" in x else 1)
         for p in paths:
             try:
                 r = await client.get(base + p)
@@ -205,11 +208,11 @@ async def grab_frame(cam: Camera) -> bytes | None:
                 log.info("frame %s %s: %s", cam.id, p, e)
                 continue
             if r.status_code == 200 and r.content[:2] == b"\xff\xd8":
-                _frame_clients[cam.id] = (key, client, p)
-                _frame_cache[cam.id] = (_time.time(), r.content)
+                _frame_clients[ck] = (key, client, p)
+                _frame_cache[ck] = (_time.time(), r.content)
                 return r.content
         if good:  # path stopped working: rediscover next time
-            _frame_clients[cam.id] = (key, client, None)
+            _frame_clients[ck] = (key, client, None)
         return None
 
 
@@ -224,7 +227,7 @@ def register_frames(app):
         if (not user or not cam or not tenant
                 or (user.role != "superadmin" and (user.tenant_id != cam.tenant_id or not tenant.is_active))):
             raise HTTPException(404)
-        img = await grab_frame(cam)
+        img = await grab_frame(cam, request.query_params.get("hi") == "1")
         if not img:
             raise HTTPException(502, "camera did not return a picture")
         return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

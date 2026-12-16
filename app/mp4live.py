@@ -1,0 +1,286 @@
+"""Smooth live video: camera RTSP -> ffmpeg remux (no re-encoding) -> fragmented MP4 -> WebSocket -> browser MSE.
+
+For cameras behind an agent, ffmpeg runs on the agent PC (in the camera LAN) and the fMP4 bytes come through the
+agent's websocket; for direct cameras ffmpeg runs here. One source per camera is shared by all viewers; a new viewer
+gets the init segment and starts at the next keyframe fragment. Plain binary WebSocket: passes Cloudflare fine.
+"""
+import asyncio
+import logging
+import secrets
+import struct
+import time
+
+from fastapi import WebSocket
+
+from .config import settings
+from .db import Session
+from .models import Camera, Tenant, User
+
+log = logging.getLogger("mp4live")
+
+FFMPEG_ARGS = ["-map", "0:v:0", "-c:v", "copy", "-an", "-f", "mp4",
+               "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "500000", "pipe:1"]
+
+
+def _boxes(buf: bytearray):
+    """Yield complete top-level MP4 boxes from buf (consumed in place)."""
+    while len(buf) >= 8:
+        size, kind = struct.unpack(">I4s", buf[:8])
+        hdr = 8
+        if size == 1:
+            if len(buf) < 16:
+                return
+            size, hdr = struct.unpack(">Q", buf[8:16])[0], 16
+        if size < hdr or len(buf) < size:
+            return
+        box = bytes(buf[:size])
+        del buf[:size]
+        yield kind.decode("latin1"), box
+
+
+def _children(data: bytes, start: int, end: int):
+    i = start
+    while i + 8 <= end:
+        size, kind = struct.unpack(">I4s", data[i:i + 8])
+        if size < 8:
+            return
+        yield kind.decode("latin1"), i, i + size
+        i += size
+
+
+def moof_is_keyframe(moof: bytes) -> bool:
+    """True if the fragment starts with a sync sample (so a decoder can start here)."""
+    for k, s, e in _children(moof, 8, len(moof)):
+        if k != "traf":
+            continue
+        default_flags = None
+        for k2, s2, e2 in _children(moof, s + 8, e):
+            fl = int.from_bytes(moof[s2 + 9:s2 + 12], "big")
+            if k2 == "tfhd":
+                p = s2 + 16  # after version/flags + track_ID
+                if fl & 0x01:
+                    p += 8
+                if fl & 0x02:
+                    p += 4
+                if fl & 0x08:
+                    p += 4
+                if fl & 0x10:
+                    p += 4
+                if fl & 0x20:
+                    default_flags = int.from_bytes(moof[p:p + 4], "big")
+            elif k2 == "trun":
+                p = s2 + 16  # after version/flags + sample_count
+                if fl & 0x01:
+                    p += 4
+                if fl & 0x04:
+                    first = int.from_bytes(moof[p:p + 4], "big")
+                    return not first & 0x10000
+                if fl & 0x400:  # per-sample flags: first entry
+                    q = p + (4 if fl & 0x100 else 0) + (4 if fl & 0x200 else 0)
+                    return not int.from_bytes(moof[q:q + 4], "big") & 0x10000
+                if default_flags is not None:
+                    return not default_flags & 0x10000
+                return True
+    return True
+
+
+def main_stream(url: str) -> str:
+    """Sub stream URL -> main (full quality) stream URL for common vendors."""
+    import re
+
+    url = re.sub(r"(/Streaming/(?:Channels|tracks)/\d+?)0[23]\b", r"\g<1>01", url, flags=re.I)
+    return re.sub(r"subtype=[12]", "subtype=0", url)
+
+
+class Source:
+    def __init__(self, cam: Camera, hi: bool = False):
+        self.cam_id, self.agent_id = cam.id, cam.agent_id
+        self.url = main_stream(cam.rtsp_url) if hi else cam.rtsp_url
+        self.init: bytes | None = None
+        self.viewers: set[asyncio.Queue] = set()
+        self.task: asyncio.Task | None = None
+        self.idle_since = time.time()
+        self.error = ""
+        self.bytes = 0
+
+    async def _feed(self, chunks):
+        buf, moof = bytearray(), None
+        ftyp = b""
+        async for chunk in chunks:
+            self.bytes += len(chunk)
+            buf += chunk
+            for kind, box in _boxes(buf):
+                if kind == "ftyp":
+                    ftyp = box
+                elif kind == "moov":
+                    self.init = ftyp + box
+                elif kind == "moof":
+                    moof = box
+                elif kind == "mdat" and moof is not None:
+                    frag, key = moof + box, moof_is_keyframe(moof)
+                    moof = None
+                    for q in list(self.viewers):
+                        if q.qsize() > 60:  # slow viewer: drop it, it will reconnect
+                            self.viewers.discard(q)
+                            q.put_nowait(None)
+                            continue
+                        q.put_nowait((frag, key))
+
+    async def _agent_chunks(self):
+        from .relay import _waiting, agent_queue
+
+        sid = secrets.token_urlsafe(12)
+        fut = asyncio.get_running_loop().create_future()
+        _waiting[sid] = fut
+        await agent_queue(self.agent_id).put({"type": "mp4", "sid": sid, "url": self.url, "args": FFMPEG_ARGS})
+        try:
+            ws: WebSocket = await asyncio.wait_for(fut, 20)
+        except asyncio.TimeoutError:
+            self.error = "агент не ответил (нужен агент 1.4.0+)"
+            return
+        finally:
+            _waiting.pop(sid, None)
+        self._agent_ws = ws
+        try:
+            while True:
+                m = await ws.receive()
+                if m["type"] == "websocket.disconnect":
+                    break
+                if m.get("bytes"):
+                    yield m["bytes"]
+                elif m.get("text"):
+                    self.error = m["text"][:300]
+        finally:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+            getattr(ws, "_relay_done", asyncio.Event()).set()
+
+    async def _local_chunks(self):
+        p = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", self.url, *FFMPEG_ARGS,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            while data := await p.stdout.read(65536):
+                yield data
+            err = (await p.stderr.read()).decode(errors="replace").strip().splitlines()
+            self.error = err[-1][:300] if err else "ffmpeg остановился"
+        finally:
+            if p.returncode is None:
+                p.kill()
+
+    async def run(self):
+        while True:
+            self.init = None
+            try:
+                await self._feed(self._agent_chunks() if self.agent_id else self._local_chunks())
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self.error = str(e)[:300]
+            if not self.viewers:
+                return
+            await asyncio.sleep(2)  # source dropped while people watch: reconnect
+
+    def ensure_running(self):
+        if not self.task or self.task.done():
+            self.task = asyncio.create_task(self.run())
+
+    def stop(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+        ws = getattr(self, "_agent_ws", None)
+        if ws is not None:
+            async def _close():
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
+            asyncio.create_task(_close())
+            getattr(ws, "_relay_done", asyncio.Event()).set()
+
+
+_sources: dict[tuple, Source] = {}
+
+
+async def _reaper():
+    while True:
+        await asyncio.sleep(5)
+        for cid, src in list(_sources.items()):
+            if not src.viewers and time.time() - src.idle_since > 15:
+                src.stop()
+                _sources.pop(cid, None)
+
+
+_reaper_task = None
+
+
+def register(app):
+    @app.websocket("/live/mp4/{cid}")
+    async def live_mp4(ws: WebSocket, cid: int):
+        global _reaper_task
+        uid = ws.scope.get("session", {}).get("uid")
+        async with Session() as s:
+            user = await s.get(User, uid) if uid else None
+            cam = await s.get(Camera, cid)
+            tenant = await s.get(Tenant, cam.tenant_id) if cam else None
+        if (not user or not cam or not tenant
+                or (user.role != "superadmin" and (user.tenant_id != cam.tenant_id or not tenant.is_active))):
+            await ws.close(code=4403)
+            return
+        await ws.accept()
+        if _reaper_task is None or _reaper_task.done():
+            _reaper_task = asyncio.create_task(_reaper())
+        hi = ws.query_params.get("q") == "hi"
+        sk = (cid, hi)
+        src = _sources.get(sk)
+        if src and (src.agent_id, src.url) != (cam.agent_id, main_stream(cam.rtsp_url) if hi else cam.rtsp_url):
+            src.stop()
+            src = None
+        if not src:
+            src = _sources[sk] = Source(cam, hi)
+        q: asyncio.Queue = asyncio.Queue()
+        src.viewers.add(q)
+        src.ensure_running()
+
+        async def status():
+            while True:
+                await asyncio.sleep(3)
+                await ws.send_json({"type": "status", "bytes": src.bytes, "error": src.error})
+
+        async def reader():  # notice the browser closing
+            while (await ws.receive())["type"] != "websocket.disconnect":
+                pass
+
+        async def writer():
+            sent_init = None
+            started = False
+            while True:
+                item = await q.get()
+                if item is None:
+                    return
+                frag, key = item
+                if src.init is not None and sent_init is not src.init:
+                    await ws.send_bytes(src.init)  # (re)start of the source: new init segment
+                    sent_init, started = src.init, False
+                if not started and not key:
+                    continue  # wait for a keyframe
+                started = True
+                await ws.send_bytes(frag)
+
+        tasks = [asyncio.create_task(t()) for t in (reader, writer, status)]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        except Exception:
+            pass
+        finally:
+            for t in tasks:
+                t.cancel()
+            src.viewers.discard(q)
+            if not src.viewers:
+                src.idle_since = time.time()
+            try:
+                await ws.close()
+            except Exception:
+                pass

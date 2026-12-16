@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.3.3"
+VERSION = "1.4.1"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -426,11 +426,12 @@ class _WS:
                 data = (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(n, "big")
             if op == 8:
                 raise ConnectionError("closed")
-            if op == 9:
+            if op == 9:  # ping (uvicorn sends one every 20 s): answer and return, never block waiting for data
                 self.send(data, 10)
-                continue
+                return b""
             if op in (0, 1, 2):
                 return data
+            return b""  # pong / unknown control frame
 
     def close(self):
         try:
@@ -475,11 +476,63 @@ def open_tunnel(server, token, item):
                     break
                 ws.send(d)
             if ws.sock in r:
-                cam.sendall(ws.recv())
+                d = ws.recv()
+                if d:
+                    cam.sendall(d)
     except Exception:
         pass
     ws.close()
     cam.close()
+
+
+def open_mp4(server, token, item):
+    """Live video: ffmpeg remuxes camera RTSP to fragmented MP4 (no re-encoding), we stream it to the server."""
+    import select
+    url = server.rstrip("/").replace("https://", "wss://").replace("http://", "ws://") + f"/api/agent/stream/{item['sid']}"
+    try:
+        ws = _WS(url, {"Authorization": f"Bearer {token}", "User-Agent": f"CameraNVR-Agent/{VERSION}"})
+    except Exception as e:
+        print(f"[agent] live: tunnel failed: {e}")
+        return
+    if not FFMPEG:
+        ws.send("на ПК агента нет ffmpeg".encode(), 1)
+        ws.close()
+        return
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", item["url"]] + item["args"]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+    q = queue.Queue(maxsize=200)
+
+    def pump():  # pipes can't be select()ed on Windows: read in a thread, send from the main loop only
+        while True:
+            d = p.stdout.read1(65536) if hasattr(p.stdout, "read1") else p.stdout.read(65536)
+            q.put(d)
+            if not d:
+                return
+
+    threading.Thread(target=pump, daemon=True).start()
+    safe = item["url"].split("@")[-1].replace("rtsp://", "")
+    print(f"[agent] live video started: rtsp://{safe}")
+    try:
+        while True:
+            r, _, _ = select.select([ws.sock], [], [], 0.02)
+            if r or ws.buf or (hasattr(ws.sock, "pending") and ws.sock.pending()):
+                ws.recv()  # server closes when nobody watches -> raises
+            while not q.empty():
+                d = q.get_nowait()
+                if not d:
+                    err = p.stderr.read().decode("utf-8", "replace").strip().splitlines()
+                    ws.send(("ffmpeg: " + (err[-1] if err else "поток закончился")).encode(), 1)
+                    raise EOFError
+                ws.send(d)
+    except Exception:
+        pass
+    try:
+        p.kill()
+    except Exception:
+        pass
+    ws.close()
+    print(f"[agent] live video stopped: rtsp://{safe}")
 
 
 def tunnel_waiter(server, token):
@@ -488,6 +541,8 @@ def tunnel_waiter(server, token):
             for item in api(server, token, "GET", "/api/agent/wait").get("items", []):
                 if item.get("type") == "tunnel":
                     threading.Thread(target=open_tunnel, args=(server, token, item), daemon=True).start()
+                elif item.get("type") == "mp4":
+                    threading.Thread(target=open_mp4, args=(server, token, item), daemon=True).start()
         except Exception as e:
             print(f"[agent] wait error: {e}")
             time.sleep(5)
