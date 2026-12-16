@@ -50,7 +50,7 @@ body.wide .side{display:none}
 </div>
 <div class="wgrid" id="g"></div>
 </div>
-{% if live %}<script type="module">import {LivePlayer} from '/static/live.js?v=7';window.LivePlayer=LivePlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
+{% if live %}<script type="module">import {LivePlayer} from '/static/live.js?v=8';window.LivePlayer=LivePlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
 <script>
 const LIVE={{ 'true' if live else 'false' }};
 let cams={{ wall|tojson }};

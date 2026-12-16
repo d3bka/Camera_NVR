@@ -159,6 +159,7 @@ class Source:
         self.key = cam.stream_key or ""
         self.checked = False
         self.init: bytes | None = None
+        self.gop: list[tuple[bytes, bool]] = []  # fragments since the last keyframe: a new viewer starts at once
         self.viewers: set[asyncio.Queue] = set()
         self.task: asyncio.Task | None = None
         self.idle_since = time.time()
@@ -189,6 +190,12 @@ class Source:
                             self.error = ("видео зашифровано (Hikvision «Шифрование потока»): укажите код шифрования "
                                           "в настройках камеры или выключите шифрование в NVR")
                             raise _Encrypted()
+                    if key:
+                        self.gop = [(frag, True)]
+                    elif self.gop:
+                        self.gop.append((frag, False))
+                        if len(self.gop) > 40:  # very long GOP: don't keep it
+                            self.gop = []
                     for q in list(self.viewers):
                         if q.qsize() > 60:  # slow viewer: drop it, it will reconnect
                             self.viewers.discard(q)
@@ -272,6 +279,7 @@ class Source:
     async def run(self):
         while True:
             self.init = None
+            self.gop = []
             got = self.bytes
             try:
                 await self._feed(self._agent_chunks() if self.agent_id else self._local_chunks())
@@ -359,6 +367,8 @@ def register(app):
             await ws.close()
             return
         q: asyncio.Queue = asyncio.Queue()
+        for item in src.gop:
+            q.put_nowait(item)
         src.viewers.add(q)
         src.ensure_running()
 

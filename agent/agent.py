@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -580,7 +580,9 @@ class _LibAES:
         import ctypes.util
         import ssl  # noqa: F401  (loads libcrypto on Windows)
         lib = None
-        for name in ("libcrypto-3-x64", "libcrypto-3", ctypes.util.find_library("crypto"), "libcrypto.so.3",
+        dlls = os.path.join(sys.base_prefix, "DLLs")  # Windows Python ships OpenSSL here
+        for name in (os.path.join(dlls, "libcrypto-3.dll"), os.path.join(dlls, "libcrypto-3-x64.dll"),
+                     "libcrypto-3-x64", "libcrypto-3", ctypes.util.find_library("crypto"), "libcrypto.so.3",
                      "libcrypto.so", "libcrypto.dylib"):
             if not name:
                 continue
@@ -664,36 +666,32 @@ class _TSWriter:
         return self._psi(0, pat) + self._psi(self.PMT, pmt)
 
     def _packets(self, pid, payload, pusi, pad=None, pcr=None):
-        out, first = [], True
-        while payload or first:
+        out, pos, total = [], 0, len(payload)
+        while pos < total or not out:
+            first = not out
             hdr = bytes([0x47, (0x40 if first and pusi else 0) | pid >> 8, pid & 0xFF])
             af = b""
             if first and pcr is not None:
-                base = pcr & 0x1FFFFFFFF
-                af = bytes([0x10]) + (base << 15 | 0x3F << 9).to_bytes(6, "big")
+                af = b"\x10" + ((pcr & 0x1FFFFFFFF) << 15 | 0x3F << 9).to_bytes(6, "big")
             room = 184 - (len(af) + 1 if af else 0)
-            if len(payload) < room:
-                if pad is not None:  # PSI: fill with 0xFF after the section
-                    chunk = payload + bytes([pad]) * (room - len(payload))
-                else:  # PES: adaptation-field stuffing
-                    need = room - len(payload)
-                    if af:
-                        af += b"\xff" * need
-                    elif need == 1:
-                        af, need = b"", 0
-                        hdr_af = b"\x00"
-                        out.append(hdr + bytes([0x30 | self._cc(pid)]) + hdr_af + payload)
-                        payload, first = b"", False
-                        continue
-                    else:
-                        af = b"\x00" + b"\xff" * (need - 2)
-                    chunk = payload
-                payload = b""
-            else:
-                chunk, payload = payload[:room], payload[room:]
+            left = total - pos
+            if left >= room:
+                chunk = payload[pos:pos + room]
+            elif pad is not None:  # PSI: 0xFF after the section
+                chunk = payload[pos:] + bytes([pad]) * (room - left)
+            else:  # PES tail: adaptation-field stuffing up to 188 bytes
+                chunk, need = payload[pos:], room - left
+                if af:
+                    af += b"\xff" * need
+                elif need == 1:
+                    out.append(hdr + bytes([0x30 | self._cc(pid)]) + b"\x00" + chunk[:183])
+                    pos = total
+                    continue
+                else:
+                    af = b"\x00" + b"\xff" * (need - 2)
+            pos += len(chunk) if left >= room or pad is None else left
             ctl = (0x30 if af else 0x10) | self._cc(pid)
             out.append(hdr + bytes([ctl]) + (bytes([len(af)]) + af if af else b"") + chunk)
-            first = False
         return b"".join(out)
 
     def _cc(self, pid):
@@ -900,29 +898,31 @@ class HikRTSP:
                 if time.time() - self.last_keep > 25:
                     self.last_keep = time.time()
                     self._send("GET_PARAMETER", self.base)
-                while True:
-                    if self.buf[:1] == b"$":
-                        if len(self.buf) < 4:
+                buf, pos, end = self.buf, 0, len(self.buf)  # walk by offset: no copying per packet
+                while pos < end:
+                    if buf[pos] == 0x24:  # "$": interleaved RTP/RTCP
+                        if end - pos < 4:
                             break
-                        n = int.from_bytes(self.buf[2:4], "big")
-                        if len(self.buf) < 4 + n:
+                        n = (buf[pos + 2] << 8) | buf[pos + 3]
+                        if end - pos < 4 + n:
                             break
-                        ch, pkt, self.buf = self.buf[1], self.buf[4:4 + n], self.buf[4 + n:]
-                        if ch == 0:
-                            self._rtp(pkt, out)
-                    elif self.buf.startswith(b"RTSP/"):
-                        end = self.buf.find(b"\r\n\r\n")
-                        if end < 0:
+                        if buf[pos + 1] == 0:
+                            self._rtp(buf[pos + 4:pos + 4 + n], out)
+                        pos += 4 + n
+                    elif buf.startswith(b"RTSP/", pos):
+                        hend = buf.find(b"\r\n\r\n", pos)
+                        if hend < 0:
                             break
-                        m = _re.search(rb"Content-Length:\s*(\d+)", self.buf[:end], _re.I)
-                        total = end + 4 + (int(m.group(1)) if m else 0)
-                        if len(self.buf) < total:
+                        m = _re.search(rb"Content-Length:\s*(\d+)", buf[pos:hend], _re.I)
+                        total = hend + 4 + (int(m.group(1)) if m else 0)
+                        if end < total:
                             break
-                        self.buf = self.buf[total:]
-                    elif self.buf:
-                        self.buf = self.buf[1:]
-                    else:
+                        pos = total
+                    elif end - pos < 5 and b"RTSP/".startswith(buf[pos:end]):
                         break
+                    else:
+                        pos += 1
+                self.buf = buf[pos:]
                 self._fill()
         finally:
             try:
@@ -953,6 +953,7 @@ def open_mp4(server, token, item):
             ws.close()
             return
         src = ["-probesize", "65536", "-analyzeduration", "500000", "-f", "mpegts", "-i", "pipe:0"]
+        print(f"[agent] live: decrypting Hikvision stream ({type(hik.aes).__name__})")
     else:
         src = ["-rtsp_transport", "tcp", "-i", item["url"]]
     cmd = [FFMPEG, "-hide_banner", "-loglevel", "error"] + src + item["args"]

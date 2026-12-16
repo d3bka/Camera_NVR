@@ -20,9 +20,10 @@ export class LivePlayer {
   constructor(box, cid, opts = {}) {
     this.box = box; this.cid = cid;
     this.hi = opts.hi !== undefined ? opts.hi : box.clientWidth > 900;  // big view: main (full quality) stream
+    for (const k in localStorage) if (/^enc\d+$/.test(k)) localStorage.removeItem(k);
     this.st = {mode: 'mp4', rx: 0, frames: 0, err: '', codec: '', srv: 0};
     this.closed = false; this.attempts = 0;
-    this.enc = localStorage['enc' + cid] === '1';  // this camera needed a clean re-encode before
+    this.enc = Date.now() - (+localStorage['x264_' + cid] || 0) < 6 * 3600e3;  // needed a clean re-encode recently (re-checked after 6 h)
     MS ? this.start() : this.jpeg('браузер без MediaSource');
     this.timer = setInterval(() => this.watch(), 1000);
   }
@@ -106,7 +107,7 @@ export class LivePlayer {
     if (this.st.mode !== 'mp4') return;
     this.st.err = msg;
     if (!this.enc && !this.dead) {  // browser rejected the camera's own stream: ask for a clean H.264 re-encode
-      this.enc = true; localStorage['enc' + this.cid] = '1';
+      this.enc = true; localStorage['x264_' + this.cid] = Date.now();
       this.teardown(); this.attempts = 0; this.st.codec = '';
       return this.start();
     }
@@ -135,7 +136,11 @@ export class LivePlayer {
           const url = URL.createObjectURL(blob);
           await new Promise(res => { img.onload = img.onerror = res; img.src = url; });
           URL.revokeObjectURL(url); this.liveAt = Date.now(); this.st.frames++;
-        } catch (e) { this.st.err = 'кадр: ' + e.message; await new Promise(r => setTimeout(r, 2000)); }
+          this.bad = 0;
+        } catch (e) {  // camera/channel not answering: back off up to 30 s instead of hammering it
+          this.bad = (this.bad || 0) + 1; this.st.err = 'кадр: ' + e.message;
+          await new Promise(r => setTimeout(r, Math.min(30000, 2000 * 2 ** Math.min(this.bad - 1, 4))));
+        }
         await new Promise(r => setTimeout(r, Math.max(0, (this.hi ? 150 : 700) - (Date.now() - t))));
       }
     };
