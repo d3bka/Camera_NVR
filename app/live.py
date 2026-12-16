@@ -26,11 +26,16 @@ async def ensure_stream(cam: Camera, variant: str = "") -> str:
     name = f"c{cam.id}_{hashlib.sha1(src.encode()).hexdigest()[:8]}"
     _names[cam.id] = name
     async with httpx.AsyncClient(timeout=5) as c:
-        await c.put(f"{settings.live_url}/api/streams", params={"name": name, "src": src})
+        async def put(n, sv):
+            # PUT replaces a stream and cuts off everyone already watching it: only create missing streams
+            if (await c.get(f"{settings.live_url}/api/streams", params={"src": n})).status_code == 200:
+                return
+            await c.put(f"{settings.live_url}/api/streams", params={"name": n, "src": sv})
+
+        await put(name, src)
         if variant in ("t", "j"):
             vname = f"{name}_{variant}"
-            codec = "h264" if variant == "t" else "mjpeg"
-            await c.put(f"{settings.live_url}/api/streams", params={"name": vname, "src": f"ffmpeg:{name}#video={codec}"})
+            await put(vname, f"ffmpeg:{name}#video={'h264' if variant == 't' else 'mjpeg'}")
             return vname
     return name
 

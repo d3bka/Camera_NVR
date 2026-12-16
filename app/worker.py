@@ -45,6 +45,9 @@ async def check_agents(s):
     limit = now() - timedelta(seconds=max(180, settings.check_interval * 4))
     for a in (await s.execute(select(Agent).where(Agent.status == "online", Agent.last_seen < limit))).scalars():
         a.status = "offline"
+        # its cameras cannot be checked any more: mark unknown (one agent alert, no N camera alerts either way)
+        for c in (await s.execute(select(Camera).where(Camera.agent_id == a.id, Camera.status == "online"))).scalars():
+            c.status = "unknown"
         s.add(Event(tenant_id=a.tenant_id, kind="agent_offline", severity="critical",
                     title=f"Агент «{a.name}» не на связи"))
         await s.commit()
