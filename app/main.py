@@ -234,12 +234,22 @@ async def camera_save(request: Request, user=Depends(client_user), s=Depends(db)
         data["rtsp_path"] = "/" + data["rtsp_path"]
     if f.get("password"):
         data["password"] = f["password"]
+    key = (f.get("stream_key") or "").strip()
+    if key == "-":
+        data["stream_key"] = ""
+    elif key:
+        data["stream_key"] = key[:64]
     if data["agent_id"] and not await s.get(Agent, data["agent_id"]):
         data["agent_id"] = None
     if cam:
         for k, v in data.items():
             setattr(cam, k, v)
         cam.status = "unknown" if cam.status != "online" else cam.status
+        if f.get("key_all") == "on" and "stream_key" in data:  # same NVR: every camera with this address
+            others = (await s.execute(select(Camera).where(Camera.tenant_id == user.tenant_id,
+                                                           Camera.host == cam.host))).scalars().all()
+            for o in others:
+                o.stream_key = data["stream_key"]
     else:
         # NVR with many channels: create one camera per channel
         bulk = max(1, min(int(f.get("channels") or 1), 128))

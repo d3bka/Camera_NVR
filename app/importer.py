@@ -23,7 +23,7 @@ async def import_form(request: Request, user=Depends(client_user), s=Depends(db)
 @app.post("/cameras/import/scan")
 async def import_scan(request: Request, user=Depends(client_user), s=Depends(db)):
     f = await request.form()
-    params = {k: (f.get(k) or "").strip() for k in ("host", "username", "password", "vendor", "group")}
+    params = {k: (f.get(k) or "").strip() for k in ("host", "username", "password", "vendor", "group", "stream_key")}
     params["http_port"] = int(f.get("http_port") or 80)
     params["rtsp_port"] = int(f.get("rtsp_port") or 554)
     if not params["host"]:
@@ -80,8 +80,9 @@ async def import_save(request: Request, jid: int, user=Depends(client_user), s=D
         s.add(Camera(tenant_id=user.tenant_id, name=(f.get(f"name_{key}") or c["name"])[:128],
                      group=p.get("group") or p["host"], host=p["host"], rtsp_port=c.get("rtsp_port") or p["rtsp_port"],
                      http_port=p["http_port"], rtsp_path=c["rtsp_path"], username=p["username"],
-                     password=p["password"], vendor=vendor, agent_id=job.agent_id))
-    job.params = {**p, "password": ""}  # do not keep the password in the job
+                     password=p["password"], vendor=vendor, agent_id=job.agent_id,
+                     stream_key=(p.get("stream_key") or "")[:64]))
+    job.params = {**p, "password": "", "stream_key": ""}  # do not keep the password in the job
     await s.commit()
     flash(request, f"Импортировано камер: {len(picked)}")
     return RedirectResponse("/app", 303)

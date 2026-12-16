@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -485,6 +485,445 @@ def open_tunnel(server, token, item):
     cam.close()
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Hikvision "Stream Encryption" (Video Encryption). With it on, the RTSP video can't be decoded as it is.
+# Scheme (as documented by github.com/nicosp/hikvision-nvr-noplugin, MIT): only NAL units whose RTP packets carry a
+# header extension are encrypted; AES-128-ECB, key = device verification code padded with zero bytes to 16; applied
+# after the NAL header to the first 4096 bytes at most, whole 16-byte blocks only. We pull RTSP ourselves, decrypt
+# in the RTP packets and hand ffmpeg a clean Annex-B stream.
+HIK_MAX = 4096
+
+def _gen_sbox():
+    inv = [0] * 256
+    for a in range(1, 256):
+        for b in range(1, 256):
+            r, x, y = 0, a, b
+            while y:
+                if y & 1:
+                    r ^= x
+                x = ((x << 1) ^ 0x11B) if x & 0x80 else x << 1
+                y >>= 1
+            if r == 1:
+                inv[a] = b
+                break
+    out = []
+    for i in range(256):
+        x = inv[i]
+        out.append(x ^ ((x << 1 | x >> 7) & 0xFF) ^ ((x << 2 | x >> 6) & 0xFF) ^ ((x << 3 | x >> 5) & 0xFF)
+                   ^ ((x << 4 | x >> 4) & 0xFF) ^ 0x63)
+    return bytes(out)
+
+
+_SBOX = None
+_INV = None
+
+
+def _xt(a):
+    a <<= 1
+    return (a ^ 0x11B) & 0xFF if a & 0x100 else a
+
+
+def _mul(a, b):
+    r = 0
+    while b:
+        if b & 1:
+            r ^= a
+        a, b = _xt(a), b >> 1
+    return r
+
+
+_M9 = _M11 = _M13 = _M14 = None
+
+
+class _PyAES:
+    """AES-128 ECB decryption in pure Python (fallback when libcrypto can't be loaded)."""
+
+    def __init__(self, key):
+        global _SBOX, _INV, _M9, _M11, _M13, _M14
+        if _SBOX is None:
+            _SBOX = _gen_sbox()
+            _INV = bytes(_SBOX.index(i) for i in range(256))
+            _M9, _M11, _M13, _M14 = ([_mul(i, k) for i in range(256)] for k in (9, 11, 13, 14))
+        w = list(key)
+        rc = 1
+        for i in range(4, 44):
+            t = w[(i - 1) * 4:i * 4]
+            if i % 4 == 0:
+                t = [_SBOX[t[1]] ^ rc, _SBOX[t[2]], _SBOX[t[3]], _SBOX[t[0]]]
+                rc = _xt(rc)
+            w += [w[(i - 4) * 4 + j] ^ t[j] for j in range(4)]
+        self.rk = [w[r * 16:(r + 1) * 16] for r in range(11)]
+
+    def _block(self, b):
+        s = [b[i] ^ self.rk[10][i] for i in range(16)]
+        for r in range(9, -1, -1):
+            s = [_INV[s[(i - 4 * (i % 4)) % 16]] for i in range(16)]  # inverse shift rows + sub bytes
+            s = [s[i] ^ self.rk[r][i] for i in range(16)]
+            if r:
+                n = []
+                for c in range(4):
+                    a0, a1, a2, a3 = s[4 * c:4 * c + 4]
+                    n += [_M14[a0] ^ _M11[a1] ^ _M13[a2] ^ _M9[a3], _M9[a0] ^ _M14[a1] ^ _M11[a2] ^ _M13[a3],
+                          _M13[a0] ^ _M9[a1] ^ _M14[a2] ^ _M11[a3], _M11[a0] ^ _M13[a1] ^ _M9[a2] ^ _M14[a3]]
+                s = n
+        return bytes(s)
+
+    def decrypt(self, data):
+        return b"".join(self._block(data[i:i + 16]) for i in range(0, len(data), 16))
+
+
+class _LibAES:
+    """AES-128 ECB decryption through OpenSSL's libcrypto (ships with Python on Windows)."""
+
+    def __init__(self, key):
+        import ctypes
+        import ctypes.util
+        import ssl  # noqa: F401  (loads libcrypto on Windows)
+        lib = None
+        for name in ("libcrypto-3-x64", "libcrypto-3", ctypes.util.find_library("crypto"), "libcrypto.so.3",
+                     "libcrypto.so", "libcrypto.dylib"):
+            if not name:
+                continue
+            try:
+                lib = ctypes.CDLL(name)
+                lib.EVP_aes_128_ecb
+                break
+            except Exception:
+                lib = None
+        if lib is None:
+            raise OSError("libcrypto not found")
+        lib.EVP_CIPHER_CTX_new.restype = ctypes.c_void_p
+        lib.EVP_aes_128_ecb.restype = ctypes.c_void_p
+        lib.EVP_DecryptInit_ex.argtypes = [ctypes.c_void_p] * 5
+        lib.EVP_CIPHER_CTX_set_padding.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        lib.EVP_DecryptUpdate.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int),
+                                          ctypes.c_char_p, ctypes.c_int]
+        self.lib, self.ct = lib, ctypes
+        self.ctx = lib.EVP_CIPHER_CTX_new()
+        self._key = ctypes.create_string_buffer(key, 16)
+        if not lib.EVP_DecryptInit_ex(self.ctx, lib.EVP_aes_128_ecb(), None, self._key, None):
+            raise OSError("EVP_DecryptInit_ex failed")
+        lib.EVP_CIPHER_CTX_set_padding(self.ctx, 0)
+        self._out = ctypes.create_string_buffer(HIK_MAX + 32)
+        self._n = ctypes.c_int()
+
+    def decrypt(self, data):
+        self.lib.EVP_DecryptUpdate(self.ctx, self._out, self.ct.byref(self._n), data, len(data))
+        return self._out.raw[:self._n.value]
+
+
+def hik_aes(code):
+    key = code.encode()[:16].ljust(16, b"\0")
+    try:
+        return _LibAES(key)
+    except Exception:
+        return _PyAES(key)
+
+
+def _slice_is_intra(nal):
+    """H.264 slice NAL: True if slice_type is I/SI (reads two exp-Golomb numbers)."""
+    bits = "".join(f"{x:08b}" for x in nal[1:9])
+    pos, vals = 0, []
+    for _ in range(2):
+        z = bits.find("1", pos) - pos
+        if z < 0:
+            return False
+        vals.append(int(bits[pos + z:pos + 2 * z + 1], 2) - 1)
+        pos += 2 * z + 1
+    return vals[1] % 5 in (2, 4)
+
+
+def _crc32_mpeg(data):
+    crc = 0xFFFFFFFF
+    for b in data:
+        crc ^= b << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return crc
+
+
+class _TSWriter:
+    """Minimal MPEG-TS muxer for one video stream: keeps the camera's own RTP timestamps (90 kHz, like TS)."""
+
+    VPID, PMT = 0x100, 0x1000
+
+    def __init__(self, hevc):
+        self.cc = {0: 0, self.PMT: 0, self.VPID: 0}
+        self.stype = 0x24 if hevc else 0x1B
+        self.n = 0
+
+    def _psi(self, pid, table):
+        sec = table + _crc32_mpeg(table).to_bytes(4, "big")
+        return self._packets(pid, b"\0" + sec, pusi=True, pad=0xFF)
+
+    def _tables(self):
+        pat = bytes([0x00, 0xB0, 0x0D, 0x00, 0x01, 0xC1, 0x00, 0x00, 0x00, 0x01,
+                     0xE0 | self.PMT >> 8, self.PMT & 0xFF])
+        pmt = bytes([0x02, 0xB0, 0x12, 0x00, 0x01, 0xC1, 0x00, 0x00, 0xE0 | self.VPID >> 8, self.VPID & 0xFF,
+                     0xF0, 0x00, self.stype, 0xE0 | self.VPID >> 8, self.VPID & 0xFF, 0xF0, 0x00])
+        return self._psi(0, pat) + self._psi(self.PMT, pmt)
+
+    def _packets(self, pid, payload, pusi, pad=None, pcr=None):
+        out, first = [], True
+        while payload or first:
+            hdr = bytes([0x47, (0x40 if first and pusi else 0) | pid >> 8, pid & 0xFF])
+            af = b""
+            if first and pcr is not None:
+                base = pcr & 0x1FFFFFFFF
+                af = bytes([0x10]) + (base << 15 | 0x3F << 9).to_bytes(6, "big")
+            room = 184 - (len(af) + 1 if af else 0)
+            if len(payload) < room:
+                if pad is not None:  # PSI: fill with 0xFF after the section
+                    chunk = payload + bytes([pad]) * (room - len(payload))
+                else:  # PES: adaptation-field stuffing
+                    need = room - len(payload)
+                    if af:
+                        af += b"\xff" * need
+                    elif need == 1:
+                        af, need = b"", 0
+                        hdr_af = b"\x00"
+                        out.append(hdr + bytes([0x30 | self._cc(pid)]) + hdr_af + payload)
+                        payload, first = b"", False
+                        continue
+                    else:
+                        af = b"\x00" + b"\xff" * (need - 2)
+                    chunk = payload
+                payload = b""
+            else:
+                chunk, payload = payload[:room], payload[room:]
+            ctl = (0x30 if af else 0x10) | self._cc(pid)
+            out.append(hdr + bytes([ctl]) + (bytes([len(af)]) + af if af else b"") + chunk)
+            first = False
+        return b"".join(out)
+
+    def _cc(self, pid):
+        c = self.cc[pid]
+        self.cc[pid] = (c + 1) & 0x0F
+        return c
+
+    def frame(self, au, pts):
+        """au: Annex-B access unit; pts: 90 kHz timestamp."""
+        pts &= 0x1FFFFFFFF
+        t = bytes([0x21 | (pts >> 29) & 0x0E, (pts >> 22) & 0xFF, 0x01 | (pts >> 14) & 0xFE, (pts >> 7) & 0xFF,
+                   0x01 | (pts << 1) & 0xFE])
+        pes = b"\0\0\1\xe0\0\0\x80\x80\x05" + t + au
+        head = self._tables() if self.n % 25 == 0 else b""
+        self.n += 1
+        return head + self._packets(self.VPID, pes, pusi=True, pcr=pts)
+
+
+class HikRTSP:
+    """Minimal RTSP/TCP client for one video track, decrypting Hikvision stream encryption."""
+
+    def __init__(self, url, code):
+        from urllib.parse import unquote, urlparse
+        u = urlparse(url)
+        self.user, self.pw = unquote(u.username or ""), unquote(u.password or "")
+        self.uri = f"rtsp://{u.hostname}:{u.port or 554}{u.path or '/'}" + (f"?{u.query}" if u.query else "")
+        self.sock = socket.create_connection((u.hostname, u.port or 554), 10)
+        self.sock.settimeout(20)
+        self.buf, self.cseq, self.auth, self.session = b"", 0, None, None
+        self.aes = hik_aes(code) if code else None
+        self.checked = False
+        head, sdp = self.request("DESCRIBE", self.uri, "Accept: application/sdp\r\n")
+        m = _re.search(r"^Content-Base:\s*(\S+)", head, _re.I | _re.M)
+        base = m.group(1) if m else self.uri
+        video, self.hevc, self.sprop = None, False, []
+        cur = None
+        for line in sdp.splitlines():
+            if line.startswith("m="):
+                cur = line[2:].split()[0]
+            elif cur == "video":
+                if line.startswith("a=control:") and video is None:
+                    video = line.split(":", 1)[1].strip()
+                elif line.startswith("a=rtpmap:"):
+                    self.hevc = "H265" in line.upper() or "HEVC" in line.upper()
+                elif line.startswith("a=fmtp:"):
+                    for k in ("sprop-parameter-sets", "sprop-vps", "sprop-sps", "sprop-pps"):
+                        mm = _re.search(k + r"=([^;\s]+)", line)
+                        if mm:
+                            for p in mm.group(1).split(","):
+                                try:
+                                    self.sprop.append(_b64.b64decode(p + "=" * (-len(p) % 4)))
+                                except Exception:
+                                    pass
+        if video is None:
+            raise RuntimeError("в потоке нет видео")
+        ctrl = video if video.startswith("rtsp://") else (base.rstrip("/") + "/" + video if video != "*" else base)
+        self.request("SETUP", ctrl, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n")
+        self.request("PLAY", base, "Range: npt=0.000-\r\n")
+        self.base, self.last_keep = base, time.time()
+        self.fu = None
+        self.pend = None  # (nal header bytes, [payload chunks], encrypted)
+
+    # --- RTSP requests -----------------------------------------------------------------------------------------
+    def _send(self, method, uri, extra=""):
+        self.cseq += 1
+        h = f"{method} {uri} RTSP/1.0\r\nCSeq: {self.cseq}\r\nUser-Agent: CameraNVR-Agent\r\n"
+        if self.auth and self.auth[0] == "digest":
+            _, realm, nonce = self.auth
+            ha1 = _hl.md5(f"{self.user}:{realm}:{self.pw}".encode()).hexdigest()
+            ha2 = _hl.md5(f"{method}:{uri}".encode()).hexdigest()
+            resp = _hl.md5(f"{ha1}:{nonce}:{ha2}".encode()).hexdigest()
+            h += (f'Authorization: Digest username="{self.user}", realm="{realm}", nonce="{nonce}", '
+                  f'uri="{uri}", response="{resp}"\r\n')
+        elif self.auth:
+            h += "Authorization: Basic " + _b64.b64encode(f"{self.user}:{self.pw}".encode()).decode() + "\r\n"
+        if self.session:
+            h += f"Session: {self.session}\r\n"
+        self.sock.sendall((h + extra + "\r\n").encode())
+
+    def _fill(self):
+        d = self.sock.recv(262144)
+        if not d:
+            raise EOFError("камера закрыла соединение")
+        self.buf += d
+
+    def _response(self):
+        while True:
+            while self.buf[:1] == b"$":  # interleaved data before the reply: skip
+                while len(self.buf) < 4:
+                    self._fill()
+                n = 4 + int.from_bytes(self.buf[2:4], "big")
+                while len(self.buf) < n:
+                    self._fill()
+                self.buf = self.buf[n:]
+            if b"\r\n\r\n" in self.buf and self.buf[:1] != b"$":
+                break
+            self._fill()
+        head, self.buf = self.buf.split(b"\r\n\r\n", 1)
+        head = head.decode(errors="replace")
+        m = _re.search(r"^Content-Length:\s*(\d+)", head, _re.I | _re.M)
+        n = int(m.group(1)) if m else 0
+        while len(self.buf) < n:
+            self._fill()
+        body, self.buf = self.buf[:n], self.buf[n:]
+        return head, body.decode(errors="replace")
+
+    def request(self, method, uri, extra=""):
+        for _ in range(3):
+            self._send(method, uri, extra)
+            head, body = self._response()
+            status = head.split("\r\n", 1)[0]
+            if " 401 " in status and self.auth is None:
+                m = _re.search(r'Digest\s+realm="([^"]+)",\s*nonce="([^"]+)"', head)
+                self.auth = ("digest", m.group(1), m.group(2)) if m else ("basic",)
+                continue
+            if " 200 " not in status:
+                raise RuntimeError(f"RTSP {method}: {status.split(' ', 1)[-1]}")
+            m = _re.search(r"^Session:\s*([^;\r\n]+)", head, _re.I | _re.M)
+            if m:
+                self.session = m.group(1).strip()
+            return head, body
+        raise RuntimeError("RTSP: неверный логин или пароль")
+
+    # --- RTP -> decrypted Annex-B --------------------------------------------------------------------------------
+    def _decrypt(self, body):
+        n = min(len(body) // 16 * 16, HIK_MAX)
+        if n <= 0 or not self.aes:
+            return body
+        return self.aes.decrypt(bytes(body[:n])) + bytes(body[n:])
+
+    def _emit(self, hdr, body, enc, out):
+        if enc and self.aes:
+            body = self._decrypt(body)
+        nal = bytes(hdr) + bytes(body)
+        if not self.hevc and nal and nal[0] & 0x1F == 5 and not self.checked:
+            self.checked = True
+            if not _slice_is_intra(nal):
+                raise RuntimeError("видео не расшифровывается: проверьте код шифрования" if self.aes
+                                   else "видео зашифровано: укажите код шифрования в настройках камеры")
+        self.au.append(b"\0\0\0\1" + nal)
+
+    def _flush_au(self, out):
+        if self.au:
+            if self.ts0 is None:
+                self.ts0 = self.au_ts
+            pts = (self.au_ts - self.ts0) & 0xFFFFFFFF
+            out(self.ts.frame(b"".join(self.pre + self.au), pts + 90000))
+            self.pre = []
+            self.au = []
+
+    def _rtp(self, b, out):
+        if len(b) < 13:
+            return
+        ts = int.from_bytes(b[4:8], "big")
+        if self.au and ts != self.au_ts:
+            self._flush_au(out)
+        self.au_ts = ts
+        enc = bool(b[0] & 0x10)
+        off = 12 + 4 * (b[0] & 0x0F)
+        if enc:
+            off += 4 + 4 * int.from_bytes(b[off + 2:off + 4], "big")
+        end = len(b) - (b[-1] if b[0] & 0x20 else 0)
+        p = b[off:end]
+        if not p:
+            return
+        hl = 2 if self.hevc else 1
+        t = (p[0] >> 1) & 0x3F if self.hevc else p[0] & 0x1F
+        if t == (49 if self.hevc else 28):  # fragmentation unit
+            fh = p[2] if self.hevc else p[1]
+            if fh & 0x80:
+                hdr = bytes([(p[0] & 0x81) | ((fh & 0x3F) << 1), p[1]]) if self.hevc else bytes([(p[0] & 0xE0) | (fh & 0x1F)])
+                self.fu = [hdr, bytearray(p[hl + 1:]), enc]
+            elif self.fu is not None:
+                self.fu[1] += p[hl + 1:]
+            if self.fu is not None and fh & 0x40:
+                hdr, body, e = self.fu
+                self.fu = None
+                self._emit(hdr, body, e, out)
+        elif t == (48 if self.hevc else 24):  # aggregation packet
+            i = hl
+            while i + 2 <= len(p):
+                n = int.from_bytes(p[i:i + 2], "big")
+                nal = p[i + 2:i + 2 + n]
+                self._emit(nal[:hl], nal[hl:], enc, out)
+                i += 2 + n
+        else:
+            self._emit(p[:hl], p[hl:], enc, out)
+        if b[1] & 0x80:  # marker: last packet of the access unit
+            self._flush_au(out)
+
+    def run(self, out, alive=lambda: True):
+        """Write the decrypted video as MPEG-TS (camera timestamps kept) to out(bytes) until alive() is False."""
+        self.ts, self.ts0, self.au, self.au_ts = _TSWriter(self.hevc), None, [], 0
+        self.pre = [b"\0\0\0\1" + ps for ps in self.sprop]  # SDP parameter sets go before the first frame
+        try:
+            while alive():
+                if time.time() - self.last_keep > 25:
+                    self.last_keep = time.time()
+                    self._send("GET_PARAMETER", self.base)
+                while True:
+                    if self.buf[:1] == b"$":
+                        if len(self.buf) < 4:
+                            break
+                        n = int.from_bytes(self.buf[2:4], "big")
+                        if len(self.buf) < 4 + n:
+                            break
+                        ch, pkt, self.buf = self.buf[1], self.buf[4:4 + n], self.buf[4 + n:]
+                        if ch == 0:
+                            self._rtp(pkt, out)
+                    elif self.buf.startswith(b"RTSP/"):
+                        end = self.buf.find(b"\r\n\r\n")
+                        if end < 0:
+                            break
+                        m = _re.search(rb"Content-Length:\s*(\d+)", self.buf[:end], _re.I)
+                        total = end + 4 + (int(m.group(1)) if m else 0)
+                        if len(self.buf) < total:
+                            break
+                        self.buf = self.buf[total:]
+                    elif self.buf:
+                        self.buf = self.buf[1:]
+                    else:
+                        break
+                self._fill()
+        finally:
+            try:
+                self.sock.close()
+            except Exception:
+                pass
+
+
 def open_mp4(server, token, item):
     """Live video: ffmpeg remuxes camera RTSP to fragmented MP4 (no re-encoding), we stream it to the server."""
     import select
@@ -498,10 +937,35 @@ def open_mp4(server, token, item):
         ws.send("на ПК агента нет ffmpeg".encode(), 1)
         ws.close()
         return
-    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", item["url"]] + item["args"]
+    hik, errbox = None, []
+    if item.get("key"):  # Hikvision stream encryption: we pull RTSP and decrypt, ffmpeg gets clean H.264/H.265
+        try:
+            hik = HikRTSP(item["url"], item["key"])
+        except Exception as e:
+            ws.send(f"RTSP: {e}".encode(), 1)
+            ws.close()
+            return
+        src = ["-probesize", "65536", "-analyzeduration", "500000", "-f", "mpegts", "-i", "pipe:0"]
+    else:
+        src = ["-rtsp_transport", "tcp", "-i", item["url"]]
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error"] + src + item["args"]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=flags,
+                         stdin=subprocess.PIPE if hik else subprocess.DEVNULL)
     q = queue.Queue(maxsize=200)
+
+    if hik:
+        def feed():
+            try:
+                hik.run(p.stdin.write, lambda: p.poll() is None)
+            except Exception as e:
+                errbox.append(str(e))
+            try:
+                p.kill()
+            except Exception:
+                pass
+
+        threading.Thread(target=feed, daemon=True).start()
 
     def pump():  # pipes can't be select()ed on Windows: read in a thread, send from the main loop only
         while True:
@@ -522,7 +986,8 @@ def open_mp4(server, token, item):
                 d = q.get_nowait()
                 if not d:
                     err = p.stderr.read().decode("utf-8", "replace").strip().splitlines()
-                    ws.send(("ffmpeg: " + (err[-1] if err else "поток закончился")).encode(), 1)
+                    msg = errbox[0] if errbox else "ffmpeg: " + (err[-1] if err else "поток закончился")
+                    ws.send(msg.encode(), 1)
                     raise EOFError
                 ws.send(d)
     except Exception:

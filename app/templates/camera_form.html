@@ -19,6 +19,9 @@
 <label>RTSP путь</label><input name="rtsp_path" id="rtsp_path" value="{{ cam.rtsp_path if cam else '/Streaming/Channels/102' }}">
 <div class="row"><div><label>Логин камеры</label><input name="username" value="{{ cam.username if cam else 'admin' }}" autocomplete="off"></div>
 <div><label>Пароль камеры {% if cam %}<span class="muted">(пусто — не менять)</span>{% endif %}</label><input name="password" type="password" autocomplete="new-password"></div></div>
+<label>Код шифрования видео <span class="muted">(Hikvision «Шифрование потока»: код подтверждения с наклейки NVR/камеры{% if cam and cam.stream_key %}; задан, пусто — не менять, «-» — убрать{% endif %})</span></label>
+<input name="stream_key" autocomplete="off" placeholder="{{ '••••••' if cam and cam.stream_key else 'необязательно' }}">
+{% if cam %}<label><input type="checkbox" name="key_all"> Применить код ко всем камерам с этим же адресом ({{ cam.host }})</label>{% endif %}
 {% if not cam %}<label>Каналов (для NVR/регистратора — создаст камеру на каждый канал)</label><input name="channels" type="number" value="1" min="1" max="128">{% endif %}
 <label>IP-адрес, с которого приходят логи (syslog), если отличается</label><input name="syslog_ip" value="{{ cam.syslog_ip if cam else '' }}" placeholder="необязательно">
 <label><input type="checkbox" name="enabled" {{ 'checked' if not cam or cam.enabled }}> Мониторинг включён</label>

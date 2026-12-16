@@ -20,6 +20,7 @@ async def init_db():
         await conn.execute(text("SELECT pg_advisory_xact_lock(424242)"))
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("ALTER TABLE cameras ADD COLUMN IF NOT EXISTS stream_key VARCHAR(64) NOT NULL DEFAULT ''"))
     async with Session() as s:
         await s.execute(text("SELECT pg_advisory_xact_lock(424243)"))
         await seed(s)

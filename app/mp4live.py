@@ -101,12 +101,52 @@ def moof_is_keyframe(moof: bytes) -> bool:
     return True
 
 
+def _hik():
+    """The agent module (stdlib only): its Hikvision stream decryption is reused for direct cameras."""
+    global _hik_mod
+    if _hik_mod is None:
+        import importlib.util
+
+        from .main import AGENT_FILE
+        spec = importlib.util.spec_from_file_location("camnvr_agent", AGENT_FILE)
+        _hik_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_hik_mod)
+    return _hik_mod
+
+
+_hik_mod = None
+
+
+def fragment_encrypted(frag: bytes) -> bool | None:
+    """Look at the first H.264 IDR slice of a fragment: a non-intra slice type there means the camera encrypts the
+    video (Hikvision "Stream Encryption"). None when there is no IDR slice to judge by."""
+    i = 0
+    while i + 8 <= len(frag):
+        size, kind = struct.unpack(">I4s", frag[i:i + 8])
+        if size < 8:
+            return None
+        if kind == b"mdat":
+            j, end = i + 8, min(i + size, len(frag))
+            while j + 5 <= end:
+                n = int.from_bytes(frag[j:j + 4], "big")
+                if frag[j + 4] & 0x1F == 5:
+                    return not _hik()._slice_is_intra(frag[j + 4:j + 4 + min(n, 16)])
+                j += 4 + n
+            return None
+        i += size
+    return None
+
+
 def main_stream(url: str) -> str:
     """Sub stream URL -> main (full quality) stream URL for common vendors."""
     import re
 
     url = re.sub(r"(/Streaming/(?:Channels|tracks)/\d+?)0[23]\b", r"\g<1>01", url, flags=re.I)
     return re.sub(r"subtype=[12]", "subtype=0", url)
+
+
+class _Encrypted(Exception):
+    pass
 
 
 class Source:
@@ -116,6 +156,8 @@ class Source:
         self.gave_up = 0.0
         self.cam_id, self.agent_id = cam.id, cam.agent_id
         self.url = main_stream(cam.rtsp_url) if hi else cam.rtsp_url
+        self.key = cam.stream_key or ""
+        self.checked = False
         self.init: bytes | None = None
         self.viewers: set[asyncio.Queue] = set()
         self.task: asyncio.Task | None = None
@@ -139,6 +181,14 @@ class Source:
                 elif kind == "mdat" and moof is not None:
                     frag, key = moof + box, moof_is_keyframe(moof)
                     moof = None
+                    if key and not self.checked and not self.key:
+                        enc = fragment_encrypted(frag)
+                        if enc is not None:
+                            self.checked = True
+                        if enc:
+                            self.error = ("видео зашифровано (Hikvision «Шифрование потока»): укажите код шифрования "
+                                          "в настройках камеры или выключите шифрование в NVR")
+                            raise _Encrypted()
                     for q in list(self.viewers):
                         if q.qsize() > 60:  # slow viewer: drop it, it will reconnect
                             self.viewers.discard(q)
@@ -152,7 +202,8 @@ class Source:
         sid = secrets.token_urlsafe(12)
         fut = asyncio.get_running_loop().create_future()
         _waiting[sid] = fut
-        await agent_queue(self.agent_id).put({"type": "mp4", "sid": sid, "url": self.url, "args": self.args})
+        await agent_queue(self.agent_id).put({"type": "mp4", "sid": sid, "url": self.url, "args": self.args,
+                                                     "key": self.key})
         try:
             ws: WebSocket = await asyncio.wait_for(fut, 20)
         except asyncio.TimeoutError:
@@ -178,9 +229,37 @@ class Source:
             getattr(ws, "_relay_done", asyncio.Event()).set()
 
     async def _local_chunks(self):
+        hik = None
+        if self.key:  # Hikvision stream encryption: decrypt in a thread, ffmpeg reads clean video from stdin
+            hik = await asyncio.to_thread(_hik().HikRTSP, self.url, self.key)
+            src = ["-probesize", "65536", "-analyzeduration", "500000", "-f", "mpegts", "-i", "pipe:0"]
+        else:
+            src = ["-rtsp_transport", "tcp", "-i", self.url]
         p = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", self.url, *self.args,
+            "ffmpeg", "-hide_banner", "-loglevel", "error", *src, *self.args,
+            stdin=asyncio.subprocess.PIPE if hik else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        if hik:
+            loop = asyncio.get_running_loop()
+
+            def write(d):
+                asyncio.run_coroutine_threadsafe(_write(d), loop).result(10)
+
+            async def _write(d):
+                p.stdin.write(d)
+                await p.stdin.drain()
+
+            def feed():
+                try:
+                    hik.run(write, lambda: p.returncode is None)
+                except Exception as e:
+                    self.error = str(e)[:300]
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+
+            loop.run_in_executor(None, feed)
         try:
             while data := await p.stdout.read(65536):
                 yield data
@@ -198,6 +277,11 @@ class Source:
                 await self._feed(self._agent_chunks() if self.agent_id else self._local_chunks())
             except asyncio.CancelledError:
                 raise
+            except _Encrypted:
+                self.gave_up = time.time()
+                for q in list(self.viewers):
+                    q.put_nowait(None)
+                return
             except Exception as e:
                 self.error = str(e)[:300]
             if not self.viewers:
@@ -264,7 +348,8 @@ def register(app):
         enc = ws.query_params.get("enc") == "1"
         sk = (cid, hi, enc)
         src = _sources.get(sk)
-        if src and (src.agent_id, src.url) != (cam.agent_id, main_stream(cam.rtsp_url) if hi else cam.rtsp_url):
+        if src and (src.agent_id, src.url, src.key) != (cam.agent_id, main_stream(cam.rtsp_url) if hi else cam.rtsp_url,
+                                                        cam.stream_key or ""):
             src.stop()
             src = None
         if not src:

@@ -11,6 +11,7 @@
 <div class="row3"><div><label>IP / домен NVR</label><input name="host" required placeholder="192.168.1.100 или nvr.ddns.net"></div>
 <div><label>HTTP порт</label><input name="http_port" type="number" value="80"></div><div><label>RTSP порт</label><input name="rtsp_port" type="number" value="554"></div></div>
 <div class="row"><div><label>Логин NVR</label><input name="username" value="admin" autocomplete="off"></div><div><label>Пароль NVR</label><input name="password" type="password" autocomplete="new-password"></div></div>
+<label>Код шифрования видео <span class="muted">(только если в Hikvision включено «Шифрование потока»; это код подтверждения с наклейки NVR)</span></label><input name="stream_key" autocomplete="off" placeholder="необязательно, например ABCDEF">
 <p class="small muted">Для ONVIF на Hikvision включите ONVIF и создайте ONVIF-пользователя в настройках регистратора.</p>
 <p><button class="btn">🔎 Найти каналы</button> <a class="btn sec" href="/app">Отмена</a></p></form>
 {% elif job.status != 'done' %}

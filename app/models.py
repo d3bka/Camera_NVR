@@ -115,6 +115,8 @@ class Camera(Base):
     username: Mapped[str] = mapped_column(String(64), default="admin")
     password: Mapped[str] = mapped_column(String(128), default="")
     vendor: Mapped[str] = mapped_column(String(32), default="generic")
+    # Hikvision "Stream Encryption" key (device verification code); empty = stream is not encrypted
+    stream_key: Mapped[str] = mapped_column(String(64), default="", server_default="")
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     syslog_ip: Mapped[str] = mapped_column(String(64), default="")  # source IP of camera/NVR logs, if differs
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
