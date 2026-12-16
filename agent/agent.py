@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -458,26 +458,24 @@ def open_tunnel(server, token, item):
         cam.close()
         return
 
-    def cam_to_ws():
-        try:
-            while True:
+    # One thread for both directions: an SSL socket must not be read and written from two threads at once
+    # (that silently stalls wss:// tunnels on Windows).
+    import select
+    try:
+        while True:
+            if not ws.buf and not (hasattr(ws.sock, "pending") and ws.sock.pending()):
+                r, _, _ = select.select([cam, ws.sock], [], [], 60)
+                if not r:
+                    continue
+            else:
+                r = [ws.sock]
+            if cam in r:
                 d = cam.recv(65536)
                 if not d:
                     break
                 ws.send(d)
-        except Exception:
-            pass
-        ws.close()
-        cam.close()
-
-    key = f"{item['host']}:{item['port']}"
-    if key not in _live_ok:
-        _live_ok.add(key)
-        print(f"[agent] live: tunnel to {key} opened")
-    threading.Thread(target=cam_to_ws, daemon=True).start()
-    try:
-        while True:
-            cam.sendall(ws.recv())
+            if ws.sock in r:
+                cam.sendall(ws.recv())
     except Exception:
         pass
     ws.close()

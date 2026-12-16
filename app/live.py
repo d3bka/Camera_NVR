@@ -39,22 +39,28 @@ async def diagnose(cam: Camera) -> dict:
     """Human readable reason why live video may not play (shown on the wall)."""
     import time
 
-    out = {"codec": "", "msg": ""}
+    out = {"codec": "", "msg": "", "recv": 0, "send": 0, "consumers": 0, "medias": []}
     name = _names.get(cam.id)
     if name:
         try:
             async with httpx.AsyncClient(timeout=4) as c:
                 info = (await c.get(f"{settings.live_url}/api/streams", params={"src": name})).json() or {}
             for p in info.get("producers") or []:
+                out["recv"] += int(p.get("bytes_recv") or 0)
                 for m in p.get("medias") or []:
+                    out["medias"].append(m)
                     if "video" in m:
                         out["codec"] = out["codec"] or m.split(",")[-1].strip()
-        except Exception:
-            pass
+            for cns in info.get("consumers") or []:
+                out["consumers"] += 1
+                out["send"] += int(cns.get("bytes_send") or 0)
+        except Exception as e:
+            out["medias"].append(f"go2rtc: {e}")
     if cam.agent_id:
         from .relay import _last_wait, stats
 
         st = stats.get(cam.id) or {}
+        out["tunnel"] = st.get("bytes", 0)
         if time.time() - _last_wait.get(cam.agent_id, 0) > 90:
             out["msg"] = "Агент не принимает запросы видео. Обновите агент до версии 1.2.1+ и перезапустите его."
         elif st.get("error") == "timeout":

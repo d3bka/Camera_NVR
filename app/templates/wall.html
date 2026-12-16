@@ -90,7 +90,8 @@ function cell(c){
       if(v&&v.currentTime!==lt){if(lt>=0)moved=Date.now();lt=v.currentTime}
       if(Date.now()-moved<4000){d.classList.remove('wait','nov');lb.textContent='LIVE';d.querySelector('.dg').textContent='';return}
       if(Date.now()-t0>12000){d.classList.add('nov');lb.textContent='НЕТ ВИДЕО';
-        if(Date.now()-dg>10000){dg=Date.now();fetch('/live/diag/'+c.id).then(r=>r.json()).then(j=>{d.querySelector('.dg').textContent=j.msg||(j.codec?'Кодек: '+j.codec+'. Видео не приходит в браузер.':'Видео не приходит. Проверьте, что поток включён на NVR.')}).catch(()=>{})}}},1000)}
+        if(Date.now()-dg>4000){dg=Date.now();fetch('/live/diag/'+c.id).then(r=>r.json()).then(j=>{const kb=x=>Math.round((x||0)/1024)+' КБ';
+          d.querySelector('.dg').textContent=(j.msg?j.msg+' · ':'')+'NVR→сервер: '+kb(j.recv)+(j.tunnel!=null?' (туннель '+kb(j.tunnel)+')':'')+' · сервер→браузер: '+kb(j.send)+' · '+(j.medias||[]).join(' | ')}).catch(()=>{})}}},1000)}
   d.onclick=()=>{if(focus){focus=null}else{focus=c.id}draw()};
   return d}
 function draw(){
