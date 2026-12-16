@@ -280,7 +280,7 @@ async def camera_delete(request: Request, cid: int, user=Depends(client_user), s
     return RedirectResponse("/app", 303)
 
 
-@app.get("/cameras/{cid}", response_class=HTMLResponse)
+@app.get("/cameras/{cid:int}", response_class=HTMLResponse)
 async def camera_view(request: Request, cid: int, user=Depends(client_user), s=Depends(db)):
     cam = await own_camera(s, user, cid)
     snaps = (await s.execute(select(Snapshot).where(Snapshot.camera_id == cid)
@@ -533,3 +533,4 @@ from .live import register as _register_live  # noqa: E402
 
 _register_live(app)
 from . import site  # noqa: E402,F401  (public website: landing, legal pages)
+from . import importer  # noqa: E402,F401  (import cameras from NVR)

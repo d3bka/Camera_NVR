@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -108,6 +108,161 @@ def log_forwarder(server, token):
             print(f"[agent] log forward failed: {e}")
 
 
+# ---------------------------------------------------------------- NVR channel discovery (also used by the server)
+import base64 as _b64
+import datetime as _dt
+import hashlib as _hl
+import re as _re
+import urllib.error
+from urllib.parse import urlparse as _urlparse
+
+
+def _opener(base, user, pw):
+    mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    mgr.add_password(None, base, user, pw)
+    import ssl
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return urllib.request.build_opener(urllib.request.HTTPDigestAuthHandler(mgr),
+                                       urllib.request.HTTPBasicAuthHandler(mgr),
+                                       urllib.request.HTTPSHandler(context=ctx),
+                                       urllib.request.ProxyHandler({}))
+
+
+def _get(base, path, user, pw, data=None, headers=None):
+    req = urllib.request.Request(base + path, data=data, headers=headers or {})
+    with _opener(base, user, pw).open(req, timeout=10) as r:
+        return r.read().decode("utf-8", "ignore")
+
+
+def _tags(xml, tag):
+    return _re.findall(rf"<(?:\w+:)?{tag}[^>]*>(.*?)</(?:\w+:)?{tag}>", xml, _re.S)
+
+
+def _hikvision(base, user, pw):
+    out = []
+    try:
+        xml = _get(base, "/ISAPI/ContentMgmt/InputProxy/channels", user, pw)
+        online = {}
+        try:
+            st = _get(base, "/ISAPI/ContentMgmt/InputProxy/channels/status", user, pw)
+            for blk in _tags(st, "InputProxyChannelStatus"):
+                i = _tags(blk, "id")
+                o = _tags(blk, "online")
+                if i:
+                    online[i[0]] = (o[0].strip() == "true") if o else None
+        except Exception:
+            pass
+        for blk in _tags(xml, "InputProxyChannel"):
+            i, n = _tags(blk, "id"), _tags(blk, "name")
+            if i:
+                ch = int(i[0])
+                out.append({"ch": ch, "name": (n[0] if n else "") or f"Канал {ch}",
+                            "rtsp_path": f"/Streaming/Channels/{ch}02", "online": online.get(i[0])})
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise PermissionError("Неверный логин или пароль NVR")
+    except Exception:
+        pass
+    if not out:  # DVR analog inputs or a single camera
+        xml = _get(base, "/ISAPI/System/Video/inputs/channels", user, pw)
+        for blk in _tags(xml, "VideoInputChannel"):
+            i, n = _tags(blk, "id"), _tags(blk, "name")
+            if i:
+                ch = int(i[0])
+                out.append({"ch": ch, "name": (n[0] if n else "") or f"Канал {ch}",
+                            "rtsp_path": f"/Streaming/Channels/{ch}02", "online": None})
+    return out
+
+
+def _dahua(base, user, pw):
+    try:
+        txt = _get(base, "/cgi-bin/configManager.cgi?action=getConfig&name=ChannelTitle", user, pw)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise PermissionError("Неверный логин или пароль NVR")
+        raise
+    out = []
+    for idx, name in _re.findall(r"ChannelTitle\[(\d+)\]\.Name=(.*)", txt):
+        ch = int(idx) + 1
+        out.append({"ch": ch, "name": name.strip() or f"Канал {ch}",
+                    "rtsp_path": f"/cam/realmonitor?channel={ch}&subtype=1", "online": None})
+    return out
+
+
+def _wsse(user, pw):
+    nonce = os.urandom(16)
+    created = _dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    digest = _b64.b64encode(_hl.sha1(nonce + created.encode() + pw.encode()).digest()).decode()
+    return ('<s:Header><Security s:mustUnderstand="1" xmlns="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">'
+            f'<UsernameToken><Username>{user}</Username><Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">{digest}</Password>'
+            f'<Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{_b64.b64encode(nonce).decode()}</Nonce>'
+            f'<Created xmlns="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">{created}</Created></UsernameToken></Security></s:Header>')
+
+
+def _soap(url, user, pw, body):
+    env = ('<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+           'xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">'
+           f'{_wsse(user, pw)}<s:Body>{body}</s:Body></s:Envelope>')
+    req = urllib.request.Request(url, data=env.encode(), headers={"Content-Type": "application/soap+xml; charset=utf-8"})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as r:
+            return r.read().decode("utf-8", "ignore")
+    except urllib.error.HTTPError as e:
+        txt = e.read().decode("utf-8", "ignore")
+        if e.code in (400, 401) and ("NotAuthorized" in txt or e.code == 401):
+            raise PermissionError("ONVIF: неверный логин или пароль (или ONVIF-пользователь не создан)")
+        raise
+
+
+def _onvif(base, user, pw):
+    url = base + "/onvif/media_service"
+    try:
+        xml = _soap(url, user, pw, "<trt:GetProfiles/>")
+    except urllib.error.HTTPError:
+        url = base + "/onvif/Media"
+        xml = _soap(url, user, pw, "<trt:GetProfiles/>")
+    by_src = {}
+    for m in _re.finditer(r"<(?:\w+:)?Profiles[^>]*token=\"([^\"]+)\"[^>]*>(.*?)</(?:\w+:)?Profiles>", xml, _re.S):
+        token, blk = m.group(1), m.group(2)
+        src = _tags(blk, "SourceToken")
+        name = _tags(blk, "Name")
+        by_src.setdefault(src[0] if src else token, []).append((token, name[0] if name else token))
+    out = []
+    for n, (src, profs) in enumerate(by_src.items(), 1):
+        token, pname = profs[1] if len(profs) > 1 else profs[0]  # prefer sub stream
+        r = _soap(url, user, pw, '<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream>'
+                                 '<tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup>'
+                                 f'<trt:ProfileToken>{token}</trt:ProfileToken></trt:GetStreamUri>')
+        uri = (_tags(r, "Uri") or [""])[0].replace("&amp;", "&")
+        if not uri:
+            continue
+        p = _urlparse(uri)
+        out.append({"ch": n, "name": f"Канал {n}", "rtsp_path": p.path + (("?" + p.query) if p.query else ""),
+                    "online": None, "rtsp_port": p.port or 554})
+    return out
+
+
+def discover_channels(host, http_port=80, user="admin", pw="", vendor="auto"):
+    """Return list of channels [{ch, name, rtsp_path, online}] of an NVR / DVR / camera."""
+    scheme = "https" if int(http_port) == 443 else "http"
+    base = f"{scheme}://{host}:{http_port}"
+    order = {"hikvision": [_hikvision], "dahua": [_dahua], "onvif": [_onvif]}.get(
+        vendor, [_hikvision, _dahua, _onvif])
+    errors = []
+    for fn in order:
+        try:
+            res = fn(base, user, pw)
+            if res:
+                return {"ok": True, "vendor": fn.__name__.strip("_"), "channels": res}
+        except PermissionError as e:
+            return {"ok": False, "error": str(e)}
+        except Exception as e:
+            errors.append(f"{fn.__name__.strip('_')}: {e}")
+    return {"ok": False, "error": "Не удалось получить список каналов. " + "; ".join(errors)[:300]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", default=os.getenv("SERVER", ""))
@@ -118,6 +273,19 @@ def main():
         sys.exit("usage: camnvr_agent.py --server URL --token TOKEN")
     threading.Thread(target=syslog_server, args=(a.syslog_port,), daemon=True).start()
     threading.Thread(target=log_forwarder, args=(a.server, a.token), daemon=True).start()
+    def job_poller():  # quick reaction to "import channels from NVR" requests
+        while True:
+            try:
+                for job in api(a.server, a.token, "GET", "/api/agent/jobs").get("jobs", []):
+                    p = job["params"]
+                    res = discover_channels(p["host"], p.get("http_port", 80), p.get("username", ""),
+                                            p.get("password", ""), p.get("vendor", "auto"))
+                    api(a.server, a.token, "POST", f"/api/agent/job/{job['id']}", res)
+            except Exception as e:
+                print(f"[agent] job error: {e}")
+            time.sleep(4)
+
+    threading.Thread(target=job_poller, daemon=True).start()
     pool = ThreadPoolExecutor(32)
     last_snap = 0.0
     print(f"[agent] v{VERSION} started, server {a.server}; ffmpeg: {bool(shutil.which('ffmpeg'))}")
