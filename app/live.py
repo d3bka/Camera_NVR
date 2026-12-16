@@ -16,7 +16,8 @@ from .models import Camera, Tenant, User
 log = logging.getLogger("live")
 
 
-async def ensure_stream(cam: Camera) -> str:
+async def ensure_stream(cam: Camera, variant: str = "") -> str:
+    """variant "": camera stream as is; "t": H.264 transcode (browser can't play H.265 etc.); "j": MJPEG fallback."""
     src = cam.rtsp_url
     if cam.agent_id:  # camera in a LAN behind an agent: go through the reverse tunnel
         from .relay import relay_port, relay_rtsp_url
@@ -25,10 +26,12 @@ async def ensure_stream(cam: Camera) -> str:
     name = f"c{cam.id}_{hashlib.sha1(src.encode()).hexdigest()[:8]}"
     _names[cam.id] = name
     async with httpx.AsyncClient(timeout=5) as c:
-        # 2nd source: if the browser can't play the camera codec (H.265 on Windows/Firefox etc.)
-        # go2rtc falls back to an on-the-fly H.264 transcode of the same stream.
-        await c.put(f"{settings.live_url}/api/streams",
-                    params=[("name", name), ("src", src), ("src", f"ffmpeg:{name}#video=h264")])
+        await c.put(f"{settings.live_url}/api/streams", params={"name": name, "src": src})
+        if variant in ("t", "j"):
+            vname = f"{name}_{variant}"
+            codec = "h264" if variant == "t" else "mjpeg"
+            await c.put(f"{settings.live_url}/api/streams", params={"name": vname, "src": f"ffmpeg:{name}#video={codec}"})
+            return vname
     return name
 
 
@@ -106,7 +109,7 @@ def register(app):
             return
         await ws.accept()
         try:
-            name = await ensure_stream(cam)
+            name = await ensure_stream(cam, ws.query_params.get("v", ""))
             url = settings.live_url.replace("http", "ws", 1) + f"/api/ws?src={name}"
             async with connect(url, max_size=None, open_timeout=10) as up:
                 async def client_to_up():

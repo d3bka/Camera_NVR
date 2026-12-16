@@ -2,9 +2,7 @@
 <style>
 main:has(.wall){padding:0;display:flex;flex-direction:column;height:100vh}
 main:has(.wall)>.flash,main:has(.wall)>.banner{margin:6px 10px}
-video-stream .mode,video-stream style+.info>.mode{display:none!important}
-video-stream .info{position:absolute;left:8px;right:8px;top:26px!important;bottom:auto;padding:0!important;pointer-events:none}
-video-stream .status:not(:empty){background:#000c;color:#fca5a5;font-size:11px;padding:3px 7px;border-radius:6px;max-width:100%;word-break:break-word}
+.pv{position:absolute;inset:0}.pv video,.pv img.mj{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}.wgrid.one .pv video,.wgrid.one .pv img.mj{object-fit:contain}
 body.wide .side{display:none}
 .wall{display:flex;flex-direction:column;flex:1;min-height:0;background:#000}
 .wall:fullscreen .wbar{display:none}
@@ -21,7 +19,6 @@ body.wide .side{display:none}
 .wgrid{flex:1;display:grid;gap:2px;background:#000;grid-template-columns:repeat(var(--n),1fr);grid-template-rows:repeat(var(--n),1fr);min-height:0}
 .cell{position:relative;background:#06080e center/cover no-repeat;overflow:hidden;cursor:pointer;outline:1px solid #111827;min-height:0}
 .cell:hover{outline:2px solid var(--acc);z-index:1}
-.cell video-stream,.cell video{position:absolute;inset:0;width:100%;height:100%;display:block}
 .cell video{object-fit:cover;background:transparent}
 .wgrid.one .cell{cursor:zoom-out}.wgrid.one .cell video{object-fit:contain}.wgrid.one .cell{background-size:contain}
 .cell .nm{position:absolute;left:0;top:0;right:0;padding:4px 8px;font-size:12px;background:linear-gradient(#000b,transparent);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
@@ -53,7 +50,7 @@ body.wide .side{display:none}
 </div>
 <div class="wgrid" id="g"></div>
 </div>
-{% if live %}<script type="module">import '/live/video-stream.js';</script>{% endif %}
+{% if live %}<script type="module">import {LivePlayer} from '/static/live.js?v=2';window.LivePlayer=LivePlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
 <script>
 const LIVE={{ 'true' if live else 'false' }};
 let cams={{ wall|tojson }};
@@ -71,17 +68,9 @@ function list(){return cams.filter(c=>!grp||c.group===grp)}
 function save(){localStorage.wall=JSON.stringify({n})}
 function setN(k){const first=page*n*n;n=k;page=Math.floor(first/(n*n));save();draw()}
 function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
-function player(c){const v=document.createElement('video-stream');
-  customElements.whenDefined('video-stream').then(()=>{v.mode='mse';v.src=new URL('/live/ws/'+c.id,location.href)});return v}
-new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(x=>{const vs=x.tagName==='VIDEO'?[x]:x.querySelectorAll?x.querySelectorAll('video'):[];
-  vs.forEach(v=>{v.controls=false;v.muted=true;v.playsInline=true})}))).observe(document.getElementById('g'),{childList:true,subtree:true});
-// live self-heal: the playhead can get stuck before/between buffered ranges (slow or bursty NVR streams)
-function heal(v){const b=v.buffered;if(!b||!b.length)return;const t=v.currentTime;
-  for(let i=0;i<b.length;i++){if(t>=b.start(i)-0.05&&t<=b.end(i)){if(v.paused)v.play().catch(()=>{});return}
-    if(t<b.start(i)){v.currentTime=b.start(i)+0.05;v.play().catch(()=>{});return}}
-  const e=b.end(b.length-1);if(t>e)v.currentTime=Math.max(b.start(b.length-1),e-0.3)}
-function pinfo(v){if(!v)return 'плеер: нет';const b=v.buffered;let r='';for(let i=0;i<b.length;i++)r+=b.start(i).toFixed(1)+'-'+b.end(i).toFixed(1)+' ';
-  return 'плеер: rs='+v.readyState+' t='+v.currentTime.toFixed(1)+' buf='+(r||'пусто')+(v.error?' err='+v.error.code:'')+(v.paused?' пауза':'')}
+const pending=[];
+function player(c){const box=document.createElement('div');box.className='pv';
+  const mk=()=>{box._p=new window.LivePlayer(box,c.id)};window.LivePlayer?mk():pending.push(mk);return box}
 function cell(c){
   const d=document.createElement('div');d.className='cell';
   if(!c){d.classList.add('empty');return d}
@@ -92,14 +81,12 @@ function cell(c){
   d.insertAdjacentHTML('beforeend','<div class="nm"><i class="dot '+c.status+'"></i>'+esc(c.name)+' <small>'+esc(c.group)+'</small></div>'+
     (LIVE&&on?'<span class="lvb">LIVE</span>':'')+(on?'':'<div class="off">НЕТ СВЯЗИ<small>последний кадр</small></div>')+
     '<div class="dg"></div><a class="btn sm sec open" href="/cameras/'+c.id+'" onclick="event.stopPropagation()">Карточка камеры →</a>');
-  if(LIVE&&on){d.classList.add('wait');const t0=Date.now(),lb=d.querySelector('.lvb');let lt=-1,moved=0,dg=0;lb.textContent='…';
-    const tick=setInterval(()=>{if(!d.isConnected)return clearInterval(tick);const v=d.querySelector('video');
-      if(v)heal(v);
-      if(v&&v.currentTime!==lt){if(lt>=0)moved=Date.now();lt=v.currentTime}
-      if(Date.now()-moved<4000){d.classList.remove('wait','nov');lb.textContent='LIVE';d.querySelector('.dg').textContent='';return}
+  if(LIVE&&on){d.classList.add('wait');const t0=Date.now(),lb=d.querySelector('.lvb'),pv=d.querySelector('.pv');let dg=0;lb.textContent='…';
+    const tick=setInterval(()=>{if(!d.isConnected)return clearInterval(tick);const P=pv._p;if(!P)return;
+      if(P.live){d.classList.remove('wait','nov');lb.textContent=P.st.mode==='mjpeg'?'LIVE·JPEG':'LIVE';d.querySelector('.dg').textContent='';return}
       if(Date.now()-t0>12000){d.classList.add('nov');lb.textContent='НЕТ ВИДЕО';
         if(Date.now()-dg>4000){dg=Date.now();fetch('/live/diag/'+c.id).then(r=>r.json()).then(j=>{const kb=x=>Math.round((x||0)/1024)+' КБ';
-          d.querySelector('.dg').textContent=(j.msg?j.msg+' · ':'')+'NVR→сервер: '+kb(j.recv)+(j.tunnel!=null?' (туннель '+kb(j.tunnel)+')':'')+' · сервер→браузер: '+kb(j.send)+' · '+(j.medias||[]).join(' | ')+' · '+pinfo(d.querySelector('video'))}).catch(()=>{})}}},1000)}
+          d.querySelector('.dg').textContent=(j.msg?j.msg+' · ':'')+'NVR→сервер: '+kb(j.recv)+(j.tunnel!=null?' (туннель '+kb(j.tunnel)+')':'')+' · сервер→браузер: '+kb(j.send)+' · '+(j.medias||[]).join(' | ')+' · '+P.info()}).catch(()=>{})}}},1000)}
   d.onclick=()=>{if(focus){focus=null}else{focus=c.id}draw()};
   return d}
 function draw(){

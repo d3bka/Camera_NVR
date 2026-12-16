@@ -6,11 +6,8 @@
 {% if live %}<div class="tile" id="player" style="aspect-ratio:16/9"></div>
 <p class="small muted">🔴 Живое видео · <a href="#" onclick="document.getElementById('player').requestFullscreen();return false">на весь экран</a></p>
 <script type="module">
-import '/live/video-stream.js';
-const v=document.createElement('video-stream');v.mode='mse';v.style.cssText='width:100%;height:100%;display:block';
-v.src=new URL('/live/ws/{{ cam.id }}',location.href);document.getElementById('player').appendChild(v);
-setInterval(()=>{const x=v.querySelector('video');if(!x)return;x.muted=true;const b=x.buffered;if(!b.length)return;const t=x.currentTime;
-  for(let i=0;i<b.length;i++){if(t>=b.start(i)-0.05&&t<=b.end(i)){if(x.paused)x.play().catch(()=>{});return}if(t<b.start(i)){x.currentTime=b.start(i)+0.05;x.play().catch(()=>{});return}}},1000);
+import {LivePlayer} from '/static/live.js?v=2';
+const box=document.getElementById('player');box.style.position='relative';new LivePlayer(box,{{ cam.id }});
 </script>{% endif %}
 <div class="tile {{ cam.status }}" style="aspect-ratio:16/9;{{ 'display:none' if live }}" id="snapbox"><img id="live" src="{{ '/media/' ~ cam.last_snapshot if cam.last_snapshot else '/static/nosignal.svg' }}">
 {% if cam.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% endif %}</div>
