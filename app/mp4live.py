@@ -19,7 +19,7 @@ from .models import Camera, Tenant, User
 log = logging.getLogger("mp4live")
 
 FFMPEG_ARGS = ["-map", "0:v:0", "-c:v", "copy", "-an", "-f", "mp4",
-               "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "500000", "pipe:1"]
+               "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "200000", "pipe:1"]
 
 
 def _boxes(buf: bytearray):
