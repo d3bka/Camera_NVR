@@ -10,6 +10,7 @@
 <label>Подключение</label>
 <select name="agent_id"><option value="">🌐 Напрямую через интернет (белый IP / проброс портов / DDNS)</option>
 {% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if cam and cam.agent_id == a.id }}>🏠 Через агента «{{ a.name }}» (локальная сеть)</option>{% endfor %}</select>
+<p class="small muted">🌐 <b>Напрямую</b>: на роутере пробросьте RTSP-порт (обычно 554) и, если нужен веб-интерфейс, HTTP-порт (80) на IP камеры/NVR. В поле «Адрес» укажите белый IP или DDNS роутера и внешний порт. 🏠 <b>Через агента</b>: проброс не нужен, живое видео и снимки идут через защищённый туннель агента.</p>
 {% if not agents %}<p class="small muted">Камеры без белого IP? Создайте агента в <a href="/settings#agents">Настройках</a>.</p>{% endif %}
 <div class="step-h"><i>3</i>Адрес и доступ</div>
 <div class="row3"><div><label>IP / домен</label><input name="host" value="{{ cam.host if cam else '' }}" placeholder="203.0.113.10 или cam.ddns.net" required></div>

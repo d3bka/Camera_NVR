@@ -16,14 +16,15 @@ from .models import Camera, Tenant, User
 log = logging.getLogger("live")
 
 
-def stream_name(cam: Camera) -> str:
-    return f"c{cam.id}_{hashlib.sha1(cam.rtsp_url.encode()).hexdigest()[:8]}"
-
-
 async def ensure_stream(cam: Camera) -> str:
-    name = stream_name(cam)
+    src = cam.rtsp_url
+    if cam.agent_id:  # camera in a LAN behind an agent: go through the reverse tunnel
+        from .relay import relay_port, relay_rtsp_url
+
+        src = relay_rtsp_url(cam, await relay_port(cam))
+    name = f"c{cam.id}_{hashlib.sha1(src.encode()).hexdigest()[:8]}"
     async with httpx.AsyncClient(timeout=5) as c:
-        await c.put(f"{settings.live_url}/api/streams", params={"name": name, "src": cam.rtsp_url})
+        await c.put(f"{settings.live_url}/api/streams", params={"name": name, "src": src})
     return name
 
 
@@ -44,7 +45,7 @@ def register(app):
             user = await s.get(User, uid) if uid else None
             cam = await s.get(Camera, cid)
             tenant = await s.get(Tenant, cam.tenant_id) if cam else None
-        if (not settings.live_url or not user or not cam or not tenant or cam.agent_id
+        if (not settings.live_url or not user or not cam or not tenant
                 or (user.role != "superadmin" and (user.tenant_id != cam.tenant_id or not tenant.is_active))):
             await ws.close(code=4403)
             return

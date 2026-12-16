@@ -45,6 +45,7 @@ class Settings(BaseSettings):
 
     # live video (bundled go2rtc); empty = snapshots only
     live_url: str = ""
+    relay_host: str = "web"  # how go2rtc reaches the web container (agent camera tunnel)
 
     # AI
     ai_url: str = ""  # e.g. http://ai:8001 ; empty = AI search disabled

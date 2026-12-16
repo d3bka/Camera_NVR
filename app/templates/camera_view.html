@@ -2,7 +2,7 @@
 <div class="top"><h1><i class="dot {{ cam.status }}"></i>{{ cam.name }} <span class="muted small">{{ cam.group }}</span></h1>
 <div><a class="btn sec sm" href="/cameras/{{ cam.id }}/edit">✏️ Изменить</a></div></div>
 <div class="row" style="align-items:start">
-<div>{% set live = settings.live_url and not cam.agent_id and cam.status != 'offline' %}
+<div>{% set live = settings.live_url and cam.status != 'offline' %}
 {% if live %}<div class="tile" id="player" style="aspect-ratio:16/9"></div>
 <p class="small muted">🔴 Живое видео · <a href="#" onclick="document.getElementById('player').requestFullscreen();return false">на весь экран</a></p>
 <script type="module">

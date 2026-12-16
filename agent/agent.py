@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -299,6 +299,139 @@ def discover_channels(host, http_port=80, user="admin", pw="", vendor="auto"):
     return {"ok": False, "error": "Не удалось получить список каналов. " + "; ".join(errors)[:300]}
 
 
+# ---------------------------------------------------------------- live video tunnel (minimal WebSocket client, stdlib only)
+import struct as _struct
+
+
+class _WS:
+    def __init__(self, url, headers):
+        import ssl
+        u = _urlparse(url)
+        secure = u.scheme in ("wss", "https")
+        port = u.port or (443 if secure else 80)
+        sock = socket.create_connection((u.hostname, port), timeout=20)
+        if secure:
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=u.hostname)
+        key = _b64.b64encode(os.urandom(16)).decode()
+        path = u.path + ("?" + u.query if u.query else "")
+        hdr = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {u.hostname}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                      f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{hdr}\r\n").encode())
+        resp = b""
+        while b"\r\n\r\n" not in resp:
+            chunk = sock.recv(1024)
+            if not chunk:
+                raise ConnectionError("websocket handshake failed")
+            resp += chunk
+        if b" 101 " not in resp.split(b"\r\n", 1)[0]:
+            raise ConnectionError("websocket rejected: " + resp.split(b"\r\n", 1)[0].decode(errors="ignore"))
+        self.buf = resp.split(b"\r\n\r\n", 1)[1]
+        sock.settimeout(None)
+        self.sock = sock
+        self.lock = threading.Lock()
+
+    def send(self, data: bytes, opcode=2):
+        n = len(data)
+        head = bytes([0x80 | opcode])
+        if n < 126:
+            head += bytes([0x80 | n])
+        elif n < 65536:
+            head += bytes([0x80 | 126]) + _struct.pack(">H", n)
+        else:
+            head += bytes([0x80 | 127]) + _struct.pack(">Q", n)
+        mask = os.urandom(4)
+        if n:
+            m = (mask * (n // 4 + 1))[:n]
+            data = (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(n, "big")
+        with self.lock:
+            self.sock.sendall(head + mask + data)
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise ConnectionError("closed")
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def recv(self):
+        while True:
+            b1, b2 = self._read(2)
+            op, n = b1 & 0x0F, b2 & 0x7F
+            if n == 126:
+                n = _struct.unpack(">H", self._read(2))[0]
+            elif n == 127:
+                n = _struct.unpack(">Q", self._read(8))[0]
+            mask = self._read(4) if b2 & 0x80 else None
+            data = self._read(n)
+            if mask:
+                m = (mask * (n // 4 + 1))[:n]
+                data = (int.from_bytes(data, "big") ^ int.from_bytes(m, "big")).to_bytes(n, "big")
+            if op == 8:
+                raise ConnectionError("closed")
+            if op == 9:
+                self.send(data, 10)
+                continue
+            if op in (0, 1, 2):
+                return data
+
+    def close(self):
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+def open_tunnel(server, token, item):
+    """Connect camera RTSP (LAN) <-> server websocket for live video."""
+    try:
+        cam = socket.create_connection((item["host"], int(item["port"])), timeout=10)
+        cam.settimeout(None)
+    except OSError as e:
+        print(f"[agent] live: camera {item['host']}:{item['port']} unreachable: {e}")
+        return
+    url = server.rstrip("/").replace("https://", "wss://").replace("http://", "ws://") + f"/api/agent/stream/{item['sid']}"
+    try:
+        ws = _WS(url, {"Authorization": f"Bearer {token}", "User-Agent": f"CameraNVR-Agent/{VERSION}"})
+    except Exception as e:
+        print(f"[agent] live: tunnel failed: {e}")
+        cam.close()
+        return
+
+    def cam_to_ws():
+        try:
+            while True:
+                d = cam.recv(65536)
+                if not d:
+                    break
+                ws.send(d)
+        except Exception:
+            pass
+        ws.close()
+        cam.close()
+
+    threading.Thread(target=cam_to_ws, daemon=True).start()
+    try:
+        while True:
+            cam.sendall(ws.recv())
+    except Exception:
+        pass
+    ws.close()
+    cam.close()
+
+
+def tunnel_waiter(server, token):
+    while True:
+        try:
+            for item in api(server, token, "GET", "/api/agent/wait").get("items", []):
+                if item.get("type") == "tunnel":
+                    threading.Thread(target=open_tunnel, args=(server, token, item), daemon=True).start()
+        except Exception as e:
+            print(f"[agent] wait error: {e}")
+            time.sleep(5)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", default=os.getenv("SERVER", ""))
@@ -325,6 +458,7 @@ def main():
             time.sleep(4)
 
     threading.Thread(target=job_poller, daemon=True).start()
+    threading.Thread(target=tunnel_waiter, args=(a.server, a.token), daemon=True).start()
     pool = ThreadPoolExecutor(32)
     last_snap = 0.0
     print(f"[agent] v{VERSION} started, server {a.server}; ffmpeg: {FFMPEG or 'НЕ НАЙДЕН — кадров не будет (укажите --ffmpeg путь)'}")

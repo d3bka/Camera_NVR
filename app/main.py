@@ -534,3 +534,4 @@ from .live import register as _register_live  # noqa: E402
 _register_live(app)
 from . import site  # noqa: E402,F401  (public website: landing, legal pages)
 from . import importer  # noqa: E402,F401  (import cameras from NVR)
+from . import relay  # noqa: E402,F401  (live video for cameras behind an agent)

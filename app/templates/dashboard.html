@@ -30,7 +30,7 @@
 {% if not cams and stats.total %}<p class="muted">Нет камер по этому фильтру.</p>{% endif %}
 <div class="grid" id="grid">
 {% for c in cams %}<a class="tile {{ c.status }}" href="/cameras/{{ c.id }}" data-name="{{ (c.name ~ ' ' ~ c.group)|lower }}" title="{{ c.name }} — {{ c.host }}">
-{% if live and loop.index <= 16 and c.status == 'online' and not c.agent_id %}<div class="lv" data-id="{{ c.id }}" style="width:100%;height:100%"></div>{% else %}<img loading="lazy" src="{{ '/media/' ~ c.last_snapshot if c.last_snapshot else '/static/nosignal.svg' }}" alt="">{% endif %}
+{% if live and loop.index <= 16 and c.status == 'online' %}<div class="lv" data-id="{{ c.id }}" style="width:100%;height:100%"></div>{% else %}<img loading="lazy" src="{{ '/media/' ~ c.last_snapshot if c.last_snapshot else '/static/nosignal.svg' }}" alt="">{% endif %}
 {% if c.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% elif c.status == 'online' %}<span class="rec">REC</span>{% endif %}
 <div class="hov"><span>Открыть →</span></div>
 <div class="cap"><span><i class="dot {{ c.status }}"></i>{{ c.name }}</span><span class="muted">{{ c.group }}</span></div></a>{% endfor %}
