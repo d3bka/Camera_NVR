@@ -100,6 +100,7 @@ function draw(){
   const show=one?[cams.find(c=>c.id===focus)]:L.slice(page*per,page*per+per);
   const want=show.map(c=>c?c.id+':'+c.status:'-').join(',');
   if(G.dataset.key!==want){G.dataset.key=want;G.replaceChildren(...show.map(cell));if(!one)for(let i=show.length;i<per;i++)G.appendChild(cell(null))}
+  else show.forEach(c=>{const d=c&&G.querySelector('.cell[data-id="'+c.id+'"]');if(d&&c.snap)d.style.backgroundImage='url("'+c.snap+'")'});
   lay.querySelectorAll('button').forEach(b=>b.classList.toggle('on',!one&&+b.dataset.k===n));
   document.getElementById('pgn').textContent=one?'—':(page+1)+' / '+pages;
   const on=L.filter(c=>c.status==='online').length, off=L.filter(c=>c.status==='offline').length;

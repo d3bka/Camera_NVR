@@ -19,6 +19,20 @@ from .security import hash_password, verify_password
 from .vendors import VENDORS
 
 BASE = os.path.dirname(__file__)
+AGENT_FILE = os.path.join(BASE, "..", "agent", "agent.py")
+
+
+def _agent_version() -> str:
+    import re
+
+    try:
+        m = re.search(r'^VERSION = "([\d.]+)"', open(AGENT_FILE, encoding="utf-8").read(), re.M)
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+AGENT_VERSION = _agent_version()
 app = FastAPI(title="Camera NVR", docs_url=None, redoc_url=None)
 app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, same_site="lax", max_age=14 * 86400)
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "static")), name="static")
@@ -498,7 +512,7 @@ async def agent_config(request: Request, s=Depends(db)):
         await notify_tenant(s, a.tenant_id, f"✅ Агент «{esc(a.name)}» снова на связи")
     cams = (await s.execute(select(Camera).where(Camera.agent_id == a.id, Camera.enabled.is_(True)))).scalars().unique()
     return {
-        "active": t.is_active, "interval": settings.check_interval, "snapshot_interval": settings.snapshot_interval,
+        "active": t.is_active, "agent_version": AGENT_VERSION, "interval": settings.check_interval, "snapshot_interval": settings.snapshot_interval,
         "cameras": [{"id": c.id, "name": c.name, "host": c.host, "rtsp_port": c.rtsp_port, "http_port": c.http_port,
                      "rtsp_url": c.rtsp_url, "syslog_ip": c.syslog_ip} for c in cams] if t.is_active else [],
     }
@@ -545,7 +559,7 @@ async def agent_logs(request: Request, s=Depends(db)):
 
 @app.get("/agent/download")
 async def agent_download():
-    return FileResponse(os.path.join(BASE, "..", "agent", "agent.py"), filename="camnvr_agent.py")
+    return FileResponse(AGENT_FILE, filename="camnvr_agent.py")
 
 
 @app.get("/api/health")

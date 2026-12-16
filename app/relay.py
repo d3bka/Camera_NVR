@@ -21,7 +21,7 @@ log = logging.getLogger("relay")
 
 _queues: dict[int, asyncio.Queue] = {}          # agent_id -> pending open requests
 _waiting: dict[str, asyncio.Future] = {}        # sid -> future(WebSocket)
-_listeners: dict[int, tuple[int, asyncio.base_events.Server]] = {}  # camera_id -> (port, server)
+_listeners: dict[int, tuple] = {}  # camera_id -> (port, server)
 _last_wait: dict[int, float] = {}                # agent_id -> last long-poll time
 stats: dict[int, dict] = {}                      # camera_id -> {"opened", "error", "bytes"}
 
@@ -32,9 +32,13 @@ def agent_queue(agent_id: int) -> asyncio.Queue:
 
 async def relay_port(cam: Camera) -> int:
     """Start (once) a local TCP listener that tunnels to the camera's RTSP port via its agent."""
-    if cam.id in _listeners:
-        return _listeners[cam.id][0]
     agent_id, host, port = cam.agent_id, cam.host, cam.rtsp_port
+    key = (agent_id, host, port)
+    if cam.id in _listeners:
+        p, srv, k = _listeners[cam.id]
+        if k == key:
+            return p
+        srv.close()  # camera was moved to another IP/port/agent: start a fresh listener
 
     async def on_conn(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
         sid = secrets.token_urlsafe(12)
@@ -91,7 +95,7 @@ async def relay_port(cam: Camera) -> int:
 
     server = await asyncio.start_server(on_conn, "0.0.0.0", 0)
     p = server.sockets[0].getsockname()[1]
-    _listeners[cam.id] = (p, server)
+    _listeners[cam.id] = (p, server, key)
     return p
 
 

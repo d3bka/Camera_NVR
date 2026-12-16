@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.2.2"
+VERSION = "1.3.0"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -170,11 +170,15 @@ def snapshot(cam):
 def syslog_server(port):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    try:
-        s.bind(("0.0.0.0", port))
-    except OSError as e:
-        print(f"[agent] syslog port {port} busy: {e}")
-        return
+    for attempt in range(10):  # after auto-update the old process may still hold the port for a moment
+        try:
+            s.bind(("0.0.0.0", port))
+            break
+        except OSError as e:
+            if attempt == 9:
+                print(f"[agent] syslog port {port} busy: {e}")
+                return
+            time.sleep(1)
     print(f"[agent] syslog listening on udp/{port}")
     while True:
         data, addr = s.recvfrom(8192)
@@ -491,17 +495,120 @@ def tunnel_waiter(server, token):
             time.sleep(5)
 
 
+def _vt(v):
+    try:
+        return tuple(int(x) for x in v.split("."))
+    except ValueError:
+        return (0,)
+
+
+def self_update(server, token, new_version):
+    """Download the newer agent from our own server, check it, replace this file and restart."""
+    try:
+        req = urllib.request.Request(server.rstrip("/") + "/agent/download", headers={
+            "Authorization": f"Bearer {token}", "User-Agent": f"CameraNVR-Agent/{VERSION}"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            code = r.read()
+        compile(code, "camnvr_agent.py", "exec")  # never install a broken/truncated file
+        if f'VERSION = "{new_version}"'.encode() not in code:
+            raise ValueError("unexpected version in downloaded file")
+        me = os.path.abspath(__file__)
+        tmp = me + ".new"
+        with open(tmp, "wb") as f:
+            f.write(code)
+        os.replace(tmp, me)
+    except Exception as e:
+        print(f"[agent] auto-update to {new_version} failed: {e}")
+        return False
+    print(f"[agent] updated {VERSION} -> {new_version}, restarting…")
+    args = [sys.executable, os.path.abspath(__file__)] + sys.argv[1:]
+    if os.name == "nt":
+        subprocess.Popen(args, creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        os._exit(0)
+    os.execv(sys.executable, args)
+
+
+TASK = "CameraNVR-Agent"
+
+
+def install_autostart(a):
+    """Windows: run the agent in background at every boot (or logon), restart-proof. Linux: print a systemd unit."""
+    me = os.path.abspath(__file__)
+    args = f'"{me}" --server {a.server} --token {a.token} --log'
+    if FFMPEG:
+        args += f' --ffmpeg "{FFMPEG}"'
+    if os.name != "nt":
+        print(f"""[Unit]
+Description=Camera NVR agent
+After=network-online.target
+[Service]
+ExecStart={sys.executable} {args}
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target
+# save as /etc/systemd/system/camnvr-agent.service, then: systemctl enable --now camnvr-agent""")
+        return
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if not os.path.exists(pyw):
+        pyw = sys.executable
+    tr = f'"{pyw}" {args}'
+    launcher = os.path.join(os.path.dirname(me), "camnvr_agent_run.cmd")  # schtasks /TR is limited to 261 chars
+    with open(launcher, "w", encoding="utf-8") as f:
+        f.write(f"@{tr}\n")
+    r = subprocess.run(["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONSTART", "/RU", "SYSTEM", "/RL", "HIGHEST",
+                        "/TR", f'"{launcher}"'], capture_output=True, text=True)
+    if r.returncode == 0:
+        subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True)
+        print(f"[agent] autostart installed: task '{TASK}' runs at every boot (even without login).")
+    else:
+        startup = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup")
+        with open(os.path.join(startup, "camnvr_agent.cmd"), "w", encoding="utf-8") as f:
+            f.write(f'@start "" {tr}\n')
+        subprocess.Popen(f'start "" {tr}', shell=True)
+        print("[agent] no admin rights: autostart added to the Startup folder (starts when this user logs in).")
+        print("        For start at boot without login run PowerShell as Administrator and repeat --install.")
+    print(f"[agent] it is running in background now; log file: {os.path.join(os.path.dirname(me), 'camnvr_agent.log')}")
+    print("[agent] you can close this window. To remove: py camnvr_agent.py --uninstall")
+
+
+def uninstall_autostart():
+    if os.name == "nt":
+        subprocess.run(["schtasks", "/End", "/TN", TASK], capture_output=True)
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", TASK], capture_output=True)
+        p = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup\camnvr_agent.cmd")
+        if os.path.exists(p):
+            os.remove(p)
+    print("[agent] autostart removed (stop a running background agent in Task Manager: pythonw.exe)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", default=os.getenv("SERVER", ""))
     ap.add_argument("--token", default=os.getenv("TOKEN", ""))
     ap.add_argument("--ffmpeg", default="", help="path to ffmpeg(.exe) if it is not found automatically")
     ap.add_argument("--syslog-port", type=int, default=int(os.getenv("SYSLOG_PORT", "5514")))
+    ap.add_argument("--install", action="store_true", help="autostart in background (Windows task / systemd unit)")
+    ap.add_argument("--uninstall", action="store_true", help="remove autostart")
+    ap.add_argument("--log", action="store_true", help="write output to camnvr_agent.log next to this file")
+    ap.add_argument("--no-update", action="store_true", help="do not auto-update from the server")
     a = ap.parse_args()
+    if a.uninstall:
+        return uninstall_autostart()
     if not a.server or not a.token:
-        sys.exit("usage: camnvr_agent.py --server URL --token TOKEN")
+        sys.exit("usage: camnvr_agent.py --server URL --token TOKEN [--install]")
+    if a.log or sys.stdout is None:
+        lp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "camnvr_agent.log")
+        try:
+            if os.path.getsize(lp) > 5_000_000:
+                os.replace(lp, lp + ".1")
+        except OSError:
+            pass
+        sys.stdout = sys.stderr = open(lp, "a", encoding="utf-8", buffering=1)
     global FFMPEG
     FFMPEG = find_ffmpeg(a.ffmpeg)
+    if a.install:
+        return install_autostart(a)
     threading.Thread(target=syslog_server, args=(a.syslog_port,), daemon=True).start()
     threading.Thread(target=log_forwarder, args=(a.server, a.token), daemon=True).start()
     def job_poller():  # quick reaction to "import channels from NVR" requests
@@ -526,6 +633,9 @@ def main():
         try:
             cfg = api(a.server, a.token, "GET", "/api/agent/config")
             interval = int(cfg.get("interval", 30))
+            nv = cfg.get("agent_version", "")
+            if nv and not a.no_update and _vt(nv) > _vt(VERSION):
+                self_update(a.server, a.token, nv)
             cams = cfg.get("cameras", [])
             results = list(pool.map(check, cams))
             api(a.server, a.token, "POST", "/api/agent/report", {"results": results})
