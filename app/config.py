@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     admin_bot_token: str = ""
     admin_chat_ids: str = ""  # comma separated telegram chat ids for superadmin bot
 
+    tz_offset_hours: int = 5  # local time of cameras/NVRs (Uzbekistan UTC+5): used for archive playback
     trial_days: int = 14
     trial_max_cameras: int = 32
     currency: str = "UZS"

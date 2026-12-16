@@ -20,6 +20,7 @@ export class LivePlayer {
   constructor(box, cid, opts = {}) {
     this.box = box; this.cid = cid;
     this.hi = opts.hi !== undefined ? opts.hi : box.clientWidth > 900;  // big view: main (full quality) stream
+    this.at = opts.at || 0;  // archive: play the NVR recording from this unix time
     for (const k in localStorage) if (/^enc\d+$/.test(k)) localStorage.removeItem(k);
     this.st = {mode: 'mp4', rx: 0, frames: 0, err: '', codec: '', srv: 0};
     this.closed = false; this.attempts = 0;
@@ -38,7 +39,7 @@ export class LivePlayer {
     v.onerror = () => this.fail('видео: ' + (v.error ? v.error.code + ' ' + (v.error.message || '') : 'ошибка'));
     this.t0 = Date.now(); this.queue = []; this.sb = null; this.liveAt = 0;
     ms.addEventListener('sourceopen', () => {
-      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + `/live/mp4/${this.cid}?q=${this.hi ? 'hi' : 'lo'}&enc=${this.enc ? 1 : 0}`);
+      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + `/live/mp4/${this.cid}?q=${this.hi ? 'hi' : 'lo'}&enc=${this.enc ? 1 : 0}${this.at ? '&at=' + this.at : ''}`);
       ws.binaryType = 'arraybuffer';
       ws.onmessage = ev => {
         if (typeof ev.data === 'string') {
@@ -81,8 +82,9 @@ export class LivePlayer {
       const start = b.start(0), end = b.end(b.length - 1);
       if (v.currentTime < start) v.currentTime = start;
       // stay live: jump if we fell behind, otherwise play slightly faster to catch up
-      if (end - v.currentTime > 3) v.currentTime = end - 0.5;
-      v.playbackRate = end - v.currentTime > 1.2 ? 1.1 : 1;
+      // (first time: the server replays the GOP from the last keyframe, jump straight to its live end)
+      if (!this.at && end - v.currentTime > (this.jumped ? 3 : 0.8)) { v.currentTime = end - 0.3; this.jumped = true; }
+      v.playbackRate = !this.at && end - v.currentTime > 1.2 ? 1.1 : 1;
       if (v.paused) v.play().catch(() => {});
     }
     if (v.readyState >= 2 && v.currentTime !== this.lastT) { this.lastT = v.currentTime; this.liveAt = Date.now(); this.st.frames++; this.st.err = ''; }
@@ -98,6 +100,10 @@ export class LivePlayer {
       (v ? ` · rs=${v.readyState} t=${v.currentTime.toFixed(1)} buf=${r || 'пусто'}` : '') + (this.st.err ? ` · ${this.st.err}` : '');
   }
   restart(why) {
+    if (this.at && (this.liveAt || this.dead)) {  // archive ended: keep the picture, just stop
+      if (this.ws) { this.ws.onclose = null; try { this.ws.close(); } catch (e) {} this.ws = null; }
+      this.st.err = this.st.err || why; this.st.mode = 'end'; if (!this.liveAt) this.teardown(); return;
+    }
     this.st.err = why; this.teardown();
     if (this.closed) return;
     if (this.dead || (this.attempts >= 3 && !this.everLive)) return this.fail(this.st.err || why);
@@ -111,6 +117,7 @@ export class LivePlayer {
       this.teardown(); this.attempts = 0; this.st.codec = '';
       return this.start();
     }
+    if (this.at) { this.st.mode = 'end'; this.teardown(); return; }  // archive: no JPEG fallback, show the reason
     this.jpeg(msg);
   }
   teardown() {
@@ -147,4 +154,36 @@ export class LivePlayer {
     loop();
   }
   destroy() { this.closed = true; clearInterval(this.timer); this.teardown(); if (this.img) this.img.remove(); }
+}
+
+// Big view: show the already running light sub stream at once, switch to the HD main stream as soon as it plays.
+export class SmartPlayer {
+  constructor(box, cid) {
+    this.box = box; this.cid = cid; this.closed = false;
+    const layer = z => { const d = document.createElement('div'); d.style.cssText = `position:absolute;inset:0;z-index:${z}`; box.appendChild(d); return d; };
+    this.loBox = layer(1); this.cur = this.lo = new LivePlayer(this.loBox, cid, {hi: false});
+    this.hiBox = layer(0); this.hiBox.style.opacity = '0';
+    this.hd = new LivePlayer(this.hiBox, cid, {hi: true});
+    this.timer = setInterval(() => {
+      if (!box.isConnected) return this.destroy();
+      const h = this.hd;
+      if (h && h.live && h.st.mode === 'mp4' && h.video && h.video.readyState >= 3) {  // HD is playing: swap
+        this.hiBox.style.opacity = '1'; this.hiBox.style.zIndex = '2';
+        this.cur = h; clearInterval(this.timer);
+        setTimeout(() => { if (this.lo) { this.lo.destroy(); this.loBox.remove(); this.lo = null; } }, 300);
+      } else if (h && h.st.mode !== 'mp4') {  // HD failed: stay on the sub stream
+        h.destroy(); this.hiBox.remove(); this.hd = null; clearInterval(this.timer);
+      }
+    }, 200);
+  }
+  get live() { return this.cur.live; }
+  get st() { return this.cur.st; }
+  get hi() { return this.cur === this.hd; }
+  get video() { return this.cur.video; }
+  info() { return this.cur.info() + (this.cur === this.lo && this.hd ? ' · HD загружается…' : ''); }
+  destroy() {
+    this.closed = true; clearInterval(this.timer);
+    if (this.lo) this.lo.destroy();
+    if (this.hd) this.hd.destroy();
+  }
 }

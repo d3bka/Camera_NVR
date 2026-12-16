@@ -137,6 +137,26 @@ def fragment_encrypted(frag: bytes) -> bool | None:
     return None
 
 
+def archive_url(url: str, at: float, seconds: int = 600) -> str | None:
+    """RTSP URL that plays the NVR's recording from unix time `at` (Hikvision / Dahua), or None if unknown."""
+    import re
+    from datetime import datetime, timedelta, timezone
+
+    tz = timezone(timedelta(hours=settings.tz_offset_hours))
+    t0 = datetime.fromtimestamp(at, tz)
+    t1 = t0 + timedelta(seconds=seconds)
+    m = re.search(r"/Streaming/(?:Channels|tracks)/(\d+?)0\d\b", url, re.I)
+    if m:  # Hikvision: recordings of the main stream, time on the NVR clock
+        f = "%Y%m%dT%H%M%SZ"
+        return (url[:m.start()] + f"/Streaming/tracks/{m.group(1)}01?starttime={t0.strftime(f)}&endtime={t1.strftime(f)}")
+    m = re.search(r"/cam/realmonitor\?channel=(\d+)", url, re.I)
+    if m:  # Dahua
+        f = "%Y_%m_%d_%H_%M_%S"
+        return (url[:m.start()] + f"/cam/playback?channel={m.group(1)}&subtype=0&starttime={t0.strftime(f)}"
+                f"&endtime={t1.strftime(f)}")
+    return None
+
+
 def main_stream(url: str) -> str:
     """Sub stream URL -> main (full quality) stream URL for common vendors."""
     import re
@@ -150,12 +170,13 @@ class _Encrypted(Exception):
 
 
 class Source:
-    def __init__(self, cam: Camera, hi: bool = False, enc: bool = False):
+    def __init__(self, cam: Camera, hi: bool = False, enc: bool = False, archive: str | None = None):
         self.args = ffmpeg_args(enc, hi)
+        self.archive = archive
         self.fails = 0
         self.gave_up = 0.0
         self.cam_id, self.agent_id = cam.id, cam.agent_id
-        self.url = main_stream(cam.rtsp_url) if hi else cam.rtsp_url
+        self.url = archive or (main_stream(cam.rtsp_url) if hi else cam.rtsp_url)
         self.key = cam.stream_key or ""
         self.checked = False
         self.init: bytes | None = None
@@ -294,6 +315,15 @@ class Source:
                 self.error = str(e)[:300]
             if not self.viewers:
                 return
+            if self.archive:  # recording played to its end (or failed): tell the viewer, no retries
+                if self.bytes > got:
+                    self.error = "запись закончилась"
+                elif not self.error or "ffmpeg" in self.error:
+                    self.error = "в регистраторе нет записи за это время"
+                await asyncio.sleep(3.5)  # let the status task deliver the message
+                for q in list(self.viewers):
+                    q.put_nowait(None)
+                return
             # no data at all (e.g. 404 channel): back off, give up after 3 tries instead of looping forever
             self.fails = self.fails + 1 if self.bytes == got else 0
             if self.fails >= 3:
@@ -354,13 +384,29 @@ def register(app):
             _reaper_task = asyncio.create_task(_reaper())
         hi = ws.query_params.get("q") == "hi"
         enc = ws.query_params.get("enc") == "1"
-        sk = (cid, hi, enc)
-        src = _sources.get(sk)
-        if src and (src.agent_id, src.url, src.key) != (cam.agent_id, main_stream(cam.rtsp_url) if hi else cam.rtsp_url,
+        at = ws.query_params.get("at")
+        if at:  # archive playback: a private source for this viewer
+            try:
+                url = archive_url(cam.rtsp_url, float(at))
+            except ValueError:
+                url = None
+            if not url:
+                await ws.send_json({"type": "status", "bytes": 0, "dead": True,
+                                    "error": "архив поддерживается для Hikvision и Dahua"})
+                await ws.close()
+                return
+            src = Source(cam, True, enc, archive=url)
+            sk = None
+        else:
+            sk = (cid, hi, enc)
+            src = None
+        if sk:
+            src = _sources.get(sk)
+        if sk and src and (src.agent_id, src.url, src.key) != (cam.agent_id, main_stream(cam.rtsp_url) if hi else cam.rtsp_url,
                                                         cam.stream_key or ""):
             src.stop()
             src = None
-        if not src:
+        if sk and not src:
             src = _sources[sk] = Source(cam, hi, enc)
         if time.time() - src.gave_up < 60:  # dead channel: don't hammer the NVR, tell the player right away
             await ws.send_json({"type": "status", "bytes": 0, "error": src.error or "камера не отдаёт поток", "dead": True})
@@ -408,6 +454,8 @@ def register(app):
             src.viewers.discard(q)
             if not src.viewers:
                 src.idle_since = time.time()
+                if src.archive:
+                    src.stop()
             try:
                 await ws.close()
             except Exception:

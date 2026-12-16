@@ -9,5 +9,9 @@
 {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
 {% if q and not error %}<p class="muted">Найдено: {{ results|length }}</p>{% endif %}
 <div class="grid res" style="--tile:180px">{% for s, score in results %}<a class="tile" href="/media/{{ s.path }}" target="_blank"><img loading="lazy" src="/media/{{ s.path }}"><span class="score">{{ score }}%</span>
-<div class="cap"><span>{{ s.camera.name }}</span><span>{{ s.created_at.strftime('%d.%m %H:%M') }}</span></div></a>{% endfor %}</div>
+<div class="cap"><span>{{ s.camera.name }}</span><span class="lt" data-t="{{ s.created_at.timestamp()|int }}">{{ s.created_at.strftime('%d.%m %H:%M') }}</span></div>
+<button class="btn sm vid" title="Видео из архива регистратора за это время" onclick="event.preventDefault();event.stopPropagation();openArchive({{ s.camera_id }},{{ s.created_at.timestamp()|int - 10 }},{{ s.camera.name|tojson|forceescape }})">▶ Видео</button></a>{% endfor %}</div>
+<style>.res .tile{position:relative}.res .vid{position:absolute;top:8px;left:8px;padding:4px 10px;font-size:13px}</style>
+<script type="module" src="/static/archive.js?v=1"></script>
+<script>document.querySelectorAll('.lt').forEach(e=>e.textContent=new Date(e.dataset.t*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))</script>
 {% endblock %}

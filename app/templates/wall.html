@@ -50,7 +50,7 @@ body.wide .side{display:none}
 </div>
 <div class="wgrid" id="g"></div>
 </div>
-{% if live %}<script type="module">import {LivePlayer} from '/static/live.js?v=8';window.LivePlayer=LivePlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
+{% if live %}<script type="module">import {LivePlayer,SmartPlayer} from '/static/live.js?v=10';window.LivePlayer=LivePlayer;window.SmartPlayer=SmartPlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
 <script>
 const LIVE={{ 'true' if live else 'false' }};
 let cams={{ wall|tojson }};
@@ -70,7 +70,7 @@ function setN(k){const first=page*n*n;n=k;page=Math.floor(first/(n*n));save();dr
 function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
 const pending=[];
 function player(c){const box=document.createElement('div');box.className='pv';
-  const hi=focus!==null||n<=2;const mk=()=>{box._p=new window.LivePlayer(box,c.id,{hi})};window.LivePlayer?mk():pending.push(mk);return box}
+  const hi=focus!==null||n<=2;const mk=()=>{box._p=hi?new window.SmartPlayer(box,c.id):new window.LivePlayer(box,c.id,{hi})};window.LivePlayer?mk():pending.push(mk);return box}
 function cell(c){
   const d=document.createElement('div');d.className='cell';
   if(!c){d.classList.add('empty');return d}

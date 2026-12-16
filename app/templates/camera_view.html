@@ -6,8 +6,8 @@
 {% if live %}<div class="tile" id="player" style="aspect-ratio:16/9"></div>
 <p class="small muted">🔴 Живое видео · <a href="#" onclick="document.getElementById('player').requestFullscreen();return false">на весь экран</a></p>
 <script type="module">
-import {LivePlayer} from '/static/live.js?v=8';
-const box=document.getElementById('player');box.style.position='relative';new LivePlayer(box,{{ cam.id }});
+import {SmartPlayer} from '/static/live.js?v=10';
+const box=document.getElementById('player');box.style.position='relative';new SmartPlayer(box,{{ cam.id }});
 </script>{% endif %}
 <div class="tile {{ cam.status }}" style="aspect-ratio:16/9;{{ 'display:none' if live }}" id="snapbox"><img id="live" src="{{ '/media/' ~ cam.last_snapshot if cam.last_snapshot else '/static/nosignal.svg' }}">
 {% if cam.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% endif %}</div>
@@ -23,7 +23,11 @@ const box=document.getElementById('player');box.style.position='relative';new Li
 {% if cam.agent %}IP компьютера с агентом, порт <code>5514</code> (UDP).{% else %}<code>{{ settings.syslog_host or 'IP_сервера' }}</code>, порт <code>5514</code> (UDP).{% endif %}</p>
 <p class="small"><b>3. Тревоги камеры (HTTP push).</b> Hikvision: Конфигурация → Сеть → HTTP Listening / Alarm Server; Dahua: Event → Alarm Center. URL:<br><code>{{ settings.public_url }}/hook/{{ cam.hook_token }}</code></p></div></div>
 <h2>Кадры за 24 часа</h2>
-{% if snaps %}<div class="grid" style="--tile:150px">{% for s in snaps %}<a class="tile" href="/media/{{ s.path }}" target="_blank" onmouseover="document.getElementById('live').src=this.firstElementChild.src;document.getElementById('snapbox').style.display=''"><img loading="lazy" src="/media/{{ s.path }}"><div class="cap"><span>{{ s.created_at.strftime('%H:%M') }}</span></div></a>{% endfor %}</div>
+{% if snaps %}<div class="grid" style="--tile:150px">{% for s in snaps %}<a class="tile" href="/media/{{ s.path }}" target="_blank" onmouseover="document.getElementById('live').src=this.firstElementChild.src;document.getElementById('snapbox').style.display=''"><img loading="lazy" src="/media/{{ s.path }}"><div class="cap"><span class="lt" data-t="{{ s.created_at.timestamp()|int }}">{{ s.created_at.strftime('%H:%M') }}</span>
+<span class="vid" title="Видео из архива регистратора" onclick="event.preventDefault();event.stopPropagation();openArchive({{ cam.id }},{{ s.created_at.timestamp()|int - 10 }},{{ cam.name|tojson|forceescape }})">▶ видео</span></div></a>{% endfor %}</div>
+<script type="module" src="/static/archive.js?v=1"></script>
+<style>.vid{cursor:pointer;background:rgba(0,0,0,.55);border-radius:6px;padding:1px 6px}</style>
+<script>document.querySelectorAll('.lt').forEach(e=>e.textContent=new Date(e.dataset.t*1000).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}))</script>
 {% else %}<p class="muted">Кадров пока нет. Они появятся, когда камера будет на связи.</p>{% endif %}
 <h2>События</h2>{% include "_events_table.html" %}
 {% endblock %}
