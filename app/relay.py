@@ -7,6 +7,7 @@ Bytes are then piped TCP <-> WebSocket <-> TCP.
 import asyncio
 import logging
 import secrets
+import time
 
 from fastapi import Depends, Request, WebSocket
 from sqlalchemy import select
@@ -21,6 +22,8 @@ log = logging.getLogger("relay")
 _queues: dict[int, asyncio.Queue] = {}          # agent_id -> pending open requests
 _waiting: dict[str, asyncio.Future] = {}        # sid -> future(WebSocket)
 _listeners: dict[int, tuple[int, asyncio.base_events.Server]] = {}  # camera_id -> (port, server)
+_last_wait: dict[int, float] = {}                # agent_id -> last long-poll time
+stats: dict[int, dict] = {}                      # camera_id -> {"opened", "error", "bytes"}
 
 
 def agent_queue(agent_id: int) -> asyncio.Queue:
@@ -42,11 +45,13 @@ async def relay_port(cam: Camera) -> int:
             ws: WebSocket = await asyncio.wait_for(fut, 20)
         except asyncio.TimeoutError:
             log.warning("agent %s did not open tunnel for camera %s", agent_id, cam.id)
+            stats[cam.id] = {**stats.get(cam.id, {}), "error": "timeout", "at": time.time()}
             writer.close()
             return
         finally:
             _waiting.pop(sid, None)
         done = asyncio.get_running_loop().create_future()
+        st = stats[cam.id] = {"opened": time.time(), "error": "", "bytes": 0}
 
         async def tcp_to_ws():
             try:
@@ -64,6 +69,7 @@ async def relay_port(cam: Camera) -> int:
                     if m["type"] == "websocket.disconnect":
                         break
                     if m.get("bytes"):
+                        st["bytes"] += len(m["bytes"])
                         writer.write(m["bytes"])
                         await writer.drain()
             except Exception:
@@ -100,7 +106,10 @@ def relay_rtsp_url(cam: Camera, port: int) -> str:
 async def agent_wait(request: Request, s=Depends(db)):
     """Long-poll for the agent: returns tunnel requests instantly, or import jobs, or nothing after ~25 s."""
     a = await agent_auth(request, s)
-    q = agent_queue(a.id)
+    aid = a.id
+    await s.close()  # don't hold a DB connection during the long-poll
+    _last_wait[aid] = time.time()
+    q = agent_queue(aid)
     items = []
     try:
         items.append(await asyncio.wait_for(q.get(), 25))
@@ -108,6 +117,7 @@ async def agent_wait(request: Request, s=Depends(db)):
             items.append(q.get_nowait())
     except asyncio.TimeoutError:
         pass
+    _last_wait[aid] = time.time()
     return {"items": items}
 
 

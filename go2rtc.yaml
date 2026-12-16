@@ -2,7 +2,7 @@
 api:
   listen: ":1984"
 rtsp:
-  listen: ""
+  listen: "127.0.0.1:8554"   # local only: used by the H.265 -> H.264 fallback
 webrtc:
   listen: ""
 srtp:

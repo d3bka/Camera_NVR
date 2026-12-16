@@ -2,7 +2,9 @@
 <style>
 main:has(.wall){padding:0;display:flex;flex-direction:column;height:100vh}
 main:has(.wall)>.flash,main:has(.wall)>.banner{margin:6px 10px}
-video-stream div{display:none!important}
+video-stream .mode,video-stream style+.info>.mode{display:none!important}
+video-stream .info{position:absolute;left:8px;right:8px;top:26px!important;bottom:auto;padding:0!important;pointer-events:none}
+video-stream .status:not(:empty){background:#000c;color:#fca5a5;font-size:11px;padding:3px 7px;border-radius:6px;max-width:100%;word-break:break-word}
 body.wide .side{display:none}
 .wall{display:flex;flex-direction:column;flex:1;min-height:0;background:#000}
 .wall:fullscreen .wbar{display:none}
@@ -24,10 +26,14 @@ body.wide .side{display:none}
 .wgrid.one .cell{cursor:zoom-out}.wgrid.one .cell video{object-fit:contain}.wgrid.one .cell{background-size:contain}
 .cell .nm{position:absolute;left:0;top:0;right:0;padding:4px 8px;font-size:12px;background:linear-gradient(#000b,transparent);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .cell .nm small{color:#9aa3bf}
+.cell.wait .lvb{background:#64748bcc}.cell.nov .lvb{background:#f59e0bcc}
 .cell .lvb{position:absolute;right:6px;top:5px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#fff;background:#ff3b5ccc;padding:0 5px;border-radius:4px;pointer-events:none}
 .cell .off{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:#000b;color:var(--bad);font-weight:700;font-size:13px;pointer-events:none}
 .cell .off small{color:var(--mut);font-weight:500}
 .cell.empty{cursor:default;background:#05070c}.cell.empty:hover{outline:1px solid #111827}
+.cell .dg{position:absolute;left:8px;right:8px;bottom:8px;font-size:12px;color:#fde68a;pointer-events:none;text-shadow:0 1px 2px #000}.cell .dg:empty{display:none}.cell .dg:not(:empty){background:#000c;padding:4px 8px;border-radius:6px}
+.wgrid.n4 .dg,.wgrid.n5 .dg,.wgrid.n6 .dg{display:none}
+.wgrid.one .dg{right:190px}
 .cell .open{position:absolute;right:8px;bottom:8px;display:none}
 .wgrid.one .cell .open{display:inline-flex}
 .wgrid.n6 .nm,.wgrid.n5 .nm{font-size:11px;padding:2px 6px}
@@ -78,7 +84,13 @@ function cell(c){
   if(LIVE&&on)d.appendChild(player(c));
   d.insertAdjacentHTML('beforeend','<div class="nm"><i class="dot '+c.status+'"></i>'+esc(c.name)+' <small>'+esc(c.group)+'</small></div>'+
     (LIVE&&on?'<span class="lvb">LIVE</span>':'')+(on?'':'<div class="off">НЕТ СВЯЗИ<small>последний кадр</small></div>')+
-    '<a class="btn sm sec open" href="/cameras/'+c.id+'" onclick="event.stopPropagation()">Карточка камеры →</a>');
+    '<div class="dg"></div><a class="btn sm sec open" href="/cameras/'+c.id+'" onclick="event.stopPropagation()">Карточка камеры →</a>');
+  if(LIVE&&on){d.classList.add('wait');const t0=Date.now(),lb=d.querySelector('.lvb');let lt=-1,moved=0,dg=0;lb.textContent='…';
+    const tick=setInterval(()=>{if(!d.isConnected)return clearInterval(tick);const v=d.querySelector('video');
+      if(v&&v.currentTime!==lt){if(lt>=0)moved=Date.now();lt=v.currentTime}
+      if(Date.now()-moved<4000){d.classList.remove('wait','nov');lb.textContent='LIVE';d.querySelector('.dg').textContent='';return}
+      if(Date.now()-t0>12000){d.classList.add('nov');lb.textContent='НЕТ ВИДЕО';
+        if(Date.now()-dg>10000){dg=Date.now();fetch('/live/diag/'+c.id).then(r=>r.json()).then(j=>{d.querySelector('.dg').textContent=j.msg||(j.codec?'Кодек: '+j.codec+'. Видео не приходит в браузер.':'Видео не приходит. Проверьте, что поток включён на NVR.')}).catch(()=>{})}}},1000)}
   d.onclick=()=>{if(focus){focus=null}else{focus=c.id}draw()};
   return d}
 function draw(){

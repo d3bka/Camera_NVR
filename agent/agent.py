@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -435,6 +435,9 @@ class _WS:
             pass
 
 
+_live_ok = set()
+
+
 def open_tunnel(server, token, item):
     """Connect camera RTSP (LAN) <-> server websocket for live video."""
     try:
@@ -463,6 +466,10 @@ def open_tunnel(server, token, item):
         ws.close()
         cam.close()
 
+    key = f"{item['host']}:{item['port']}"
+    if key not in _live_ok:
+        _live_ok.add(key)
+        print(f"[agent] live: tunnel to {key} opened")
     threading.Thread(target=cam_to_ws, daemon=True).start()
     try:
         while True:

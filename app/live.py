@@ -4,7 +4,7 @@ import hashlib
 import logging
 
 import httpx
-from fastapi import HTTPException, WebSocket
+from fastapi import HTTPException, Request, WebSocket
 from fastapi.responses import Response
 from sqlalchemy import select
 from websockets.asyncio.client import connect
@@ -23,12 +23,61 @@ async def ensure_stream(cam: Camera) -> str:
 
         src = relay_rtsp_url(cam, await relay_port(cam))
     name = f"c{cam.id}_{hashlib.sha1(src.encode()).hexdigest()[:8]}"
+    _names[cam.id] = name
     async with httpx.AsyncClient(timeout=5) as c:
-        await c.put(f"{settings.live_url}/api/streams", params={"name": name, "src": src})
+        # 2nd source: if the browser can't play the camera codec (H.265 on Windows/Firefox etc.)
+        # go2rtc falls back to an on-the-fly H.264 transcode of the same stream.
+        await c.put(f"{settings.live_url}/api/streams",
+                    params=[("name", name), ("src", src), ("src", f"ffmpeg:{name}#video=h264")])
     return name
 
 
+_names: dict[int, str] = {}
+
+
+async def diagnose(cam: Camera) -> dict:
+    """Human readable reason why live video may not play (shown on the wall)."""
+    import time
+
+    out = {"codec": "", "msg": ""}
+    name = _names.get(cam.id)
+    if name:
+        try:
+            async with httpx.AsyncClient(timeout=4) as c:
+                info = (await c.get(f"{settings.live_url}/api/streams", params={"src": name})).json() or {}
+            for p in info.get("producers") or []:
+                for m in p.get("medias") or []:
+                    if "video" in m:
+                        out["codec"] = out["codec"] or m.split(",")[-1].strip()
+        except Exception:
+            pass
+    if cam.agent_id:
+        from .relay import _last_wait, stats
+
+        st = stats.get(cam.id) or {}
+        if time.time() - _last_wait.get(cam.agent_id, 0) > 90:
+            out["msg"] = "Агент не принимает запросы видео. Обновите агент до версии 1.2.1+ и перезапустите его."
+        elif st.get("error") == "timeout":
+            out["msg"] = "Агент не открыл туннель к камере. Посмотрите строки «[agent] live:» в окне агента."
+        elif st.get("opened") and not st.get("bytes") and time.time() - st["opened"] > 8:
+            out["msg"] = "Туннель открыт, но камера/NVR не отвечает по RTSP (проверьте порт и путь потока)."
+    if not out["msg"] and out["codec"].upper() in ("H265", "HEVC"):
+        out["msg"] = ("Камера отдаёт H.265. Если браузер его не умеет, сервер перекодирует видео (нагрузка на CPU). "
+                      "Лучше поставить на субпотоке NVR кодек H.264.")
+    return out
+
+
 def register(app):
+    @app.get("/live/diag/{cid}")
+    async def live_diag(request: Request, cid: int):
+        uid = request.session.get("uid")
+        async with Session() as s:
+            user = await s.get(User, uid) if uid else None
+            cam = await s.get(Camera, cid)
+        if not user or not cam or (user.role != "superadmin" and user.tenant_id != cam.tenant_id):
+            raise HTTPException(404)
+        return await diagnose(cam)
+
     @app.get("/live/{fname}.js")
     async def live_js(fname: str):
         if fname not in ("video-rtc", "video-stream") or not settings.live_url:
