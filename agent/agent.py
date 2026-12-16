@@ -22,12 +22,13 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
 def api(server, token, method, path, data=None, files=None):
-    headers = {"Authorization": f"Bearer {token}", "X-Agent-Version": VERSION}
+    headers = {"Authorization": f"Bearer {token}", "X-Agent-Version": VERSION,
+               "User-Agent": f"CameraNVR-Agent/{VERSION} (+https://github.com/d3bka/Camera_NVR)", "Accept": "application/json"}
     body = None
     if files:
         boundary = uuid.uuid4().hex
