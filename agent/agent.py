@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -79,26 +79,40 @@ def find_ffmpeg(explicit=""):
     return None
 
 
+_snap_warned: set = set()
+
+
 def snapshot(cam):
     ff = FFMPEG
     if not ff:
         return None
     fd, path = tempfile.mkstemp(suffix=".jpg")
     os.close(fd)
+    err = ""
     try:
-        subprocess.run([ff, "-loglevel", "error", "-y", "-rtsp_transport", "tcp", "-i", cam["rtsp_url"],
-                        "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "6", path],
-                       timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        with open(path, "rb") as f:
-            data = f.read()
-        return data or None
-    except Exception:
-        return None
+        for transport in ("tcp", "udp"):
+            p = subprocess.run([ff, "-loglevel", "error", "-y", "-rtsp_transport", transport, "-i", cam["rtsp_url"],
+                                "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "6", path],
+                               timeout=25, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            if os.path.getsize(path) > 0:
+                with open(path, "rb") as f:
+                    return f.read()
+            err = p.stderr.decode("utf-8", "ignore").strip().splitlines()[-1:] or ["no output"]
+            err = err[0]
+    except subprocess.TimeoutExpired:
+        err = "timeout 25s"
+    except Exception as e:
+        err = str(e)
     finally:
         try:
             os.remove(path)
         except OSError:
             pass
+    if cam["id"] not in _snap_warned:
+        _snap_warned.add(cam["id"])
+        safe = cam["rtsp_url"].split("@")[-1]
+        print(f"[agent] snapshot failed for '{cam['name']}' (rtsp://{safe}): {err}")
+    return None
 
 
 def syslog_server(port):
@@ -332,13 +346,19 @@ def main():
                 def send(cam):
                     img = snapshot(cam)
                     if img:
+                        _snap_warned.discard(cam["id"])
                         try:
                             api(a.server, a.token, "POST", f"/api/agent/snapshot/{cam['id']}", files=("s.jpg", img))
+                            return True
                         except Exception as e:
                             print(f"[agent] snapshot upload failed: {e}")
+                    return False
 
-                threading.Thread(target=lambda: list(ThreadPoolExecutor(4).map(
-                    send, [c for c in cams if c["id"] in online])), daemon=True).start()
+                def snap_all(batch):
+                    ok = sum(1 for r in ThreadPoolExecutor(4).map(send, batch) if r)
+                    print(f"[agent] snapshots sent: {ok}/{len(batch)}")
+
+                threading.Thread(target=snap_all, args=([c for c in cams if c["id"] in online],), daemon=True).start()
         except Exception as e:
             print(f"[agent] error: {e}")
         time.sleep(interval)
