@@ -142,3 +142,89 @@ def register(app):
                 await ws.close()
             except Exception:
                 pass
+
+
+# ---------- JPEG frames straight from the camera/NVR (Hikvision ISAPI, Dahua CGI) ----------
+# The most robust live mode: plain HTTPS requests, works through any proxy/CDN, no ffmpeg/MSE involved.
+import re as _re
+import time as _time
+
+_frame_clients: dict[int, tuple] = {}   # cam id -> (key, httpx client, working path)
+_frame_cache: dict[int, tuple] = {}     # cam id -> (time, jpeg)
+_frame_locks: dict[int, asyncio.Lock] = {}
+
+
+def _picture_paths(cam: Camera) -> list[str]:
+    path = cam.rtsp_path or ""
+    out = []
+    m = _re.search(r"/Streaming/(?:Channels|tracks)/(\d+?)(0[1-3])\b", path, _re.I)
+    if m:
+        ch = m.group(1)
+        out += [f"/ISAPI/Streaming/channels/{ch}02/picture", f"/ISAPI/Streaming/channels/{ch}01/picture",
+                f"/Streaming/channels/{ch}01/picture"]
+    m = _re.search(r"channel=(\d+)", path)
+    if m:
+        out.append(f"/cgi-bin/snapshot.cgi?channel={m.group(1)}")
+    if not out:
+        out = ["/ISAPI/Streaming/channels/101/picture", "/cgi-bin/snapshot.cgi?channel=1", "/snapshot.jpg"]
+    return out
+
+
+async def grab_frame(cam: Camera) -> bytes | None:
+    now_ = _time.time()
+    hit = _frame_cache.get(cam.id)
+    if hit and now_ - hit[0] < 0.25:  # several viewers share one request
+        return hit[1]
+    lock = _frame_locks.setdefault(cam.id, asyncio.Lock())
+    async with lock:
+        hit = _frame_cache.get(cam.id)
+        if hit and _time.time() - hit[0] < 0.25:
+            return hit[1]
+        http_port = cam.http_port or 80
+        if cam.agent_id:
+            from .relay import relay_port
+
+            base = f"http://127.0.0.1:{await relay_port(cam, http_port)}"
+        else:
+            base = f"http://{cam.host}:{http_port}"
+        key = (base, cam.username, cam.password, cam.rtsp_path)
+        entry = _frame_clients.get(cam.id)
+        if not entry or entry[0] != key:
+            if entry:
+                await entry[1].aclose()
+            client = httpx.AsyncClient(auth=httpx.DigestAuth(cam.username, cam.password) if cam.username else None,
+                                       timeout=httpx.Timeout(10, connect=25), trust_env=False,
+                                       limits=httpx.Limits(max_keepalive_connections=1, max_connections=2))
+            entry = _frame_clients[cam.id] = (key, client, None)
+        _, client, good = entry
+        paths = [good] if good else _picture_paths(cam)
+        for p in paths:
+            try:
+                r = await client.get(base + p)
+            except Exception as e:
+                log.info("frame %s %s: %s", cam.id, p, e)
+                continue
+            if r.status_code == 200 and r.content[:2] == b"\xff\xd8":
+                _frame_clients[cam.id] = (key, client, p)
+                _frame_cache[cam.id] = (_time.time(), r.content)
+                return r.content
+        if good:  # path stopped working: rediscover next time
+            _frame_clients[cam.id] = (key, client, None)
+        return None
+
+
+def register_frames(app):
+    @app.get("/live/frame/{cid}")
+    async def live_frame(request: Request, cid: int):
+        uid = request.session.get("uid")
+        async with Session() as s:
+            user = await s.get(User, uid) if uid else None
+            cam = await s.get(Camera, cid)
+            tenant = await s.get(Tenant, cam.tenant_id) if cam else None
+        if (not user or not cam or not tenant
+                or (user.role != "superadmin" and (user.tenant_id != cam.tenant_id or not tenant.is_active))):
+            raise HTTPException(404)
+        img = await grab_frame(cam)
+        if not img:
+            raise HTTPException(502, "camera did not return a picture")
+        return Response(img, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

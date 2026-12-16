@@ -50,7 +50,7 @@ body.wide .side{display:none}
 </div>
 <div class="wgrid" id="g"></div>
 </div>
-{% if live %}<script type="module">import {LivePlayer} from '/static/live.js?v=2';window.LivePlayer=LivePlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
+{% if live %}<script type="module">import {LivePlayer} from '/static/live.js?v=3';window.LivePlayer=LivePlayer;pending.splice(0).forEach(f=>f());</script>{% endif %}
 <script>
 const LIVE={{ 'true' if live else 'false' }};
 let cams={{ wall|tojson }};
@@ -83,7 +83,7 @@ function cell(c){
     '<div class="dg"></div><a class="btn sm sec open" href="/cameras/'+c.id+'" onclick="event.stopPropagation()">Карточка камеры →</a>');
   if(LIVE&&on){d.classList.add('wait');const t0=Date.now(),lb=d.querySelector('.lvb'),pv=d.querySelector('.pv');let dg=0;lb.textContent='…';
     const tick=setInterval(()=>{if(!d.isConnected)return clearInterval(tick);const P=pv._p;if(!P)return;
-      if(P.live){d.classList.remove('wait','nov');lb.textContent=P.st.mode==='mjpeg'?'LIVE·JPEG':'LIVE';d.querySelector('.dg').textContent='';return}
+      if(P.live){d.classList.remove('wait','nov');lb.textContent=P.st.mode==='jpeg'?'LIVE·КАДРЫ':'LIVE';d.querySelector('.dg').textContent='';return}
       if(Date.now()-t0>12000){d.classList.add('nov');lb.textContent='НЕТ ВИДЕО';
         if(Date.now()-dg>4000){dg=Date.now();fetch('/live/diag/'+c.id).then(r=>r.json()).then(j=>{const kb=x=>Math.round((x||0)/1024)+' КБ';
           d.querySelector('.dg').textContent=(j.msg?j.msg+' · ':'')+'NVR→сервер: '+kb(j.recv)+(j.tunnel!=null?' (туннель '+kb(j.tunnel)+')':'')+' · сервер→браузер: '+kb(j.send)+' · '+(j.medias||[]).join(' | ')+' · '+P.info()}).catch(()=>{})}}},1000)}

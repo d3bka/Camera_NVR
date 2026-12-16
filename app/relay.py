@@ -30,12 +30,14 @@ def agent_queue(agent_id: int) -> asyncio.Queue:
     return _queues.setdefault(agent_id, asyncio.Queue())
 
 
-async def relay_port(cam: Camera) -> int:
-    """Start (once) a local TCP listener that tunnels to the camera's RTSP port via its agent."""
-    agent_id, host, port = cam.agent_id, cam.host, cam.rtsp_port
+async def relay_port(cam: Camera, target_port: int | None = None) -> int:
+    """Start (once) a local TCP listener that tunnels to a camera port (RTSP by default) via its agent."""
+    agent_id, host, port = cam.agent_id, cam.host, target_port or cam.rtsp_port
     key = (agent_id, host, port)
-    if cam.id in _listeners:
-        p, srv, k = _listeners[cam.id]
+    lk = (cam.id, "rtsp" if target_port is None else "tcp")
+    skey = cam.id if target_port is None else f"{cam.id}:{port}"
+    if lk in _listeners:
+        p, srv, k = _listeners[lk]
         if k == key:
             return p
         srv.close()  # camera was moved to another IP/port/agent: start a fresh listener
@@ -49,13 +51,13 @@ async def relay_port(cam: Camera) -> int:
             ws: WebSocket = await asyncio.wait_for(fut, 20)
         except asyncio.TimeoutError:
             log.warning("agent %s did not open tunnel for camera %s", agent_id, cam.id)
-            stats[cam.id] = {**stats.get(cam.id, {}), "error": "timeout", "at": time.time()}
+            stats[skey] = {**stats.get(skey, {}), "error": "timeout", "at": time.time()}
             writer.close()
             return
         finally:
             _waiting.pop(sid, None)
         done = asyncio.get_running_loop().create_future()
-        st = stats[cam.id] = {"opened": time.time(), "error": "", "bytes": 0}
+        st = stats[skey] = {"opened": time.time(), "error": "", "bytes": 0}
 
         async def tcp_to_ws():
             try:
@@ -95,7 +97,7 @@ async def relay_port(cam: Camera) -> int:
 
     server = await asyncio.start_server(on_conn, "0.0.0.0", 0)
     p = server.sockets[0].getsockname()[1]
-    _listeners[cam.id] = (p, server, key)
+    _listeners[lk] = (p, server, key)
     return p
 
 
