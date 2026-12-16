@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -557,11 +557,13 @@ WantedBy=multi-user.target
     with open(launcher, "w", encoding="utf-8") as f:
         f.write(f"@{tr}\n")
     r = subprocess.run(["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "ONSTART", "/RU", "SYSTEM", "/RL", "HIGHEST",
-                        "/TR", f'"{launcher}"'], capture_output=True, text=True)
+                        "/TR", f'"{launcher}"'], capture_output=True)  # bytes: console codepage (cp866/cp1251) varies
     if r.returncode == 0:
         subprocess.run(["schtasks", "/Run", "/TN", TASK], capture_output=True)
         print(f"[agent] autostart installed: task '{TASK}' runs at every boot (even without login).")
     else:
+        err = (r.stderr or r.stdout or b"").decode("cp866" if os.name == "nt" else "utf-8", "replace").strip()
+        print(f"[agent] scheduled task not created: {err}")
         startup = os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup")
         with open(os.path.join(startup, "camnvr_agent.cmd"), "w", encoding="utf-8") as f:
             f.write(f'@start "" {tr}\n')
