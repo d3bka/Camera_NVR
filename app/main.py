@@ -354,6 +354,42 @@ async def events_page(request: Request, kind: str = "security", user=Depends(cli
     return render(request, "events.html", user=user, events=events, kind=kind, top_ips=top_ips)
 
 
+# Plain scenes a camera shows when "nothing" is there: a frame only counts as found when the query describes it
+# clearly better than all of these (CLIP zero-shot with negatives; raw similarity alone ranks noise too).
+SEARCH_NEGATIVES = ["пустой двор", "пустая улица ночью", "пустая парковка", "пустой коридор", "здание", "стена",
+                    "фото с камеры видеонаблюдения", "тёмная ночная картинка", "двор с деревьями", "асфальт"]
+_neg_vecs: list | None = None
+
+
+async def _relevant(q: str, vec, rows) -> list:
+    import numpy as np
+
+    global _neg_vecs
+    if _neg_vecs is None:
+        got = [await ai.embed_text(t) for t in SEARCH_NEGATIVES]
+        if all(got):
+            _neg_vecs = got
+    if not rows:
+        return []
+    imgs = np.array([np.asarray(snap.embedding, dtype=np.float32) for snap, _ in rows])
+    qs = imgs @ np.asarray(vec, dtype=np.float32)
+    out = []
+    if _neg_vecs:
+        negs = np.asarray(_neg_vecs, dtype=np.float32)
+        negs = negs[negs @ np.asarray(vec, dtype=np.float32) < 0.75]  # the query itself may be a plain scene
+        ns = imgs @ negs.T  # (frames, negatives)
+        logits = np.concatenate([qs[:, None], ns], axis=1) * 100  # CLIP logit scale
+        logits -= logits.max(axis=1, keepdims=True)
+        p = np.exp(logits[:, 0]) / np.exp(logits).sum(axis=1)
+        for (snap, _), prob, sim in zip(rows, p, qs):
+            if prob >= 0.5 and sim >= 0.2:
+                out.append((snap, round(float(prob) * 100)))
+        out.sort(key=lambda x: -x[1])
+    else:
+        out = [(snap, round(float(sim) * 100)) for (snap, _), sim in zip(rows, qs) if sim >= 0.27]
+    return out[:60]
+
+
 @app.get("/search", response_class=HTMLResponse)
 async def search_page(request: Request, q: str = "", hours: int = 24, camera: int = 0,
                       user=Depends(client_user), s=Depends(db)):
@@ -375,8 +411,8 @@ async def search_page(request: Request, q: str = "", hours: int = 24, camera: in
                     Snapshot.created_at > now() - timedelta(hours=hours))
                 if camera:
                     sq = sq.where(Snapshot.camera_id == camera)
-                rows = (await s.execute(sq.order_by(dist).limit(60))).unique().all()
-                results = [(snap, round((1 - d) * 100)) for snap, d in rows]
+                rows = (await s.execute(sq.order_by(dist).limit(300))).unique().all()
+                results = await _relevant(q, vec, rows)
     return render(request, "search.html", user=user, q=q, hours=hours, results=results, error=error,
                   cams=cams, camera=camera)
 
