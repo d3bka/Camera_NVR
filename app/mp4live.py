@@ -20,7 +20,9 @@ log = logging.getLogger("mp4live")
 
 MP4_OUT = ["-an", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "200000",
            "pipe:1"]
-FFMPEG_ARGS = ["-map", "0:v:0", "-c:v", "copy"] + MP4_OUT
+# Hikvision NVRs put extra (sometimes malformed) SPS/PPS/SEI units inside the stream; Chrome rejects them with
+# PIPELINE_ERROR_DECODE. The valid parameter sets from the SDP stay in the init segment (avcC).
+FFMPEG_ARGS = ["-map", "0:v:0", "-c:v", "copy", "-bsf:v", "filter_units=remove_types=6|7|8"] + MP4_OUT
 
 
 def ffmpeg_args(enc: bool, hi: bool) -> list[str]:
