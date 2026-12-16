@@ -75,6 +75,13 @@ function player(c){const v=document.createElement('video-stream');
   customElements.whenDefined('video-stream').then(()=>{v.mode='mse';v.src=new URL('/live/ws/'+c.id,location.href)});return v}
 new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(x=>{const vs=x.tagName==='VIDEO'?[x]:x.querySelectorAll?x.querySelectorAll('video'):[];
   vs.forEach(v=>{v.controls=false;v.muted=true;v.playsInline=true})}))).observe(document.getElementById('g'),{childList:true,subtree:true});
+// live self-heal: the playhead can get stuck before/between buffered ranges (slow or bursty NVR streams)
+function heal(v){const b=v.buffered;if(!b||!b.length)return;const t=v.currentTime;
+  for(let i=0;i<b.length;i++){if(t>=b.start(i)-0.05&&t<=b.end(i)){if(v.paused)v.play().catch(()=>{});return}
+    if(t<b.start(i)){v.currentTime=b.start(i)+0.05;v.play().catch(()=>{});return}}
+  const e=b.end(b.length-1);if(t>e)v.currentTime=Math.max(b.start(b.length-1),e-0.3)}
+function pinfo(v){if(!v)return 'плеер: нет';const b=v.buffered;let r='';for(let i=0;i<b.length;i++)r+=b.start(i).toFixed(1)+'-'+b.end(i).toFixed(1)+' ';
+  return 'плеер: rs='+v.readyState+' t='+v.currentTime.toFixed(1)+' buf='+(r||'пусто')+(v.error?' err='+v.error.code:'')+(v.paused?' пауза':'')}
 function cell(c){
   const d=document.createElement('div');d.className='cell';
   if(!c){d.classList.add('empty');return d}
@@ -87,11 +94,12 @@ function cell(c){
     '<div class="dg"></div><a class="btn sm sec open" href="/cameras/'+c.id+'" onclick="event.stopPropagation()">Карточка камеры →</a>');
   if(LIVE&&on){d.classList.add('wait');const t0=Date.now(),lb=d.querySelector('.lvb');let lt=-1,moved=0,dg=0;lb.textContent='…';
     const tick=setInterval(()=>{if(!d.isConnected)return clearInterval(tick);const v=d.querySelector('video');
+      if(v)heal(v);
       if(v&&v.currentTime!==lt){if(lt>=0)moved=Date.now();lt=v.currentTime}
       if(Date.now()-moved<4000){d.classList.remove('wait','nov');lb.textContent='LIVE';d.querySelector('.dg').textContent='';return}
       if(Date.now()-t0>12000){d.classList.add('nov');lb.textContent='НЕТ ВИДЕО';
         if(Date.now()-dg>4000){dg=Date.now();fetch('/live/diag/'+c.id).then(r=>r.json()).then(j=>{const kb=x=>Math.round((x||0)/1024)+' КБ';
-          d.querySelector('.dg').textContent=(j.msg?j.msg+' · ':'')+'NVR→сервер: '+kb(j.recv)+(j.tunnel!=null?' (туннель '+kb(j.tunnel)+')':'')+' · сервер→браузер: '+kb(j.send)+' · '+(j.medias||[]).join(' | ')}).catch(()=>{})}}},1000)}
+          d.querySelector('.dg').textContent=(j.msg?j.msg+' · ':'')+'NVR→сервер: '+kb(j.recv)+(j.tunnel!=null?' (туннель '+kb(j.tunnel)+')':'')+' · сервер→браузер: '+kb(j.send)+' · '+(j.medias||[]).join(' | ')+' · '+pinfo(d.querySelector('video'))}).catch(()=>{})}}},1000)}
   d.onclick=()=>{if(focus){focus=null}else{focus=c.id}draw()};
   return d}
 function draw(){
