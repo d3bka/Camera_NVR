@@ -70,7 +70,7 @@ function setN(k){const first=page*n*n;n=k;page=Math.floor(first/(n*n));save();dr
 function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
 const pending=[];
 function player(c){const box=document.createElement('div');box.className='pv';
-  const hi=focus!==null;const mk=()=>{box._p=new window.LivePlayer(box,c.id,{hi})};window.LivePlayer?mk():pending.push(mk);return box}
+  const hi=focus!==null||n<=2;const mk=()=>{box._p=new window.LivePlayer(box,c.id,{hi})};window.LivePlayer?mk():pending.push(mk);return box}
 function cell(c){
   const d=document.createElement('div');d.className='cell';
   if(!c){d.classList.add('empty');return d}
