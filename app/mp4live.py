@@ -18,8 +18,23 @@ from .models import Camera, Tenant, User
 
 log = logging.getLogger("mp4live")
 
-FFMPEG_ARGS = ["-map", "0:v:0", "-c:v", "copy", "-an", "-f", "mp4",
-               "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "200000", "pipe:1"]
+MP4_OUT = ["-an", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-frag_duration", "200000",
+           "pipe:1"]
+FFMPEG_ARGS = ["-map", "0:v:0", "-c:v", "copy"] + MP4_OUT
+
+
+def ffmpeg_args(enc: bool, hi: bool) -> list[str]:
+    """copy: camera stream as is (zero CPU). enc: clean re-encoded H.264 that every browser decoder accepts
+    (some NVR streams are rejected by Chrome's hardware decoder: PIPELINE_ERROR_DECODE)."""
+    if not enc:
+        return FFMPEG_ARGS
+    v = ["-map", "0:v:0", "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-profile:v", "main",
+         "-pix_fmt", "yuv420p", "-g", "25", "-bf", "0", "-fps_mode", "passthrough"]
+    if hi:
+        v += ["-crf", "21", "-maxrate", "6M", "-bufsize", "6M"]
+    else:
+        v += ["-vf", "scale='min(960,iw)':-2", "-crf", "25", "-maxrate", "1500k", "-bufsize", "1500k"]
+    return v + MP4_OUT
 
 
 def _boxes(buf: bytearray):
@@ -93,7 +108,10 @@ def main_stream(url: str) -> str:
 
 
 class Source:
-    def __init__(self, cam: Camera, hi: bool = False):
+    def __init__(self, cam: Camera, hi: bool = False, enc: bool = False):
+        self.args = ffmpeg_args(enc, hi)
+        self.fails = 0
+        self.gave_up = 0.0
         self.cam_id, self.agent_id = cam.id, cam.agent_id
         self.url = main_stream(cam.rtsp_url) if hi else cam.rtsp_url
         self.init: bytes | None = None
@@ -132,7 +150,7 @@ class Source:
         sid = secrets.token_urlsafe(12)
         fut = asyncio.get_running_loop().create_future()
         _waiting[sid] = fut
-        await agent_queue(self.agent_id).put({"type": "mp4", "sid": sid, "url": self.url, "args": FFMPEG_ARGS})
+        await agent_queue(self.agent_id).put({"type": "mp4", "sid": sid, "url": self.url, "args": self.args})
         try:
             ws: WebSocket = await asyncio.wait_for(fut, 20)
         except asyncio.TimeoutError:
@@ -159,7 +177,7 @@ class Source:
 
     async def _local_chunks(self):
         p = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", self.url, *FFMPEG_ARGS,
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp", "-i", self.url, *self.args,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             while data := await p.stdout.read(65536):
@@ -173,6 +191,7 @@ class Source:
     async def run(self):
         while True:
             self.init = None
+            got = self.bytes
             try:
                 await self._feed(self._agent_chunks() if self.agent_id else self._local_chunks())
             except asyncio.CancelledError:
@@ -181,7 +200,14 @@ class Source:
                 self.error = str(e)[:300]
             if not self.viewers:
                 return
-            await asyncio.sleep(2)  # source dropped while people watch: reconnect
+            # no data at all (e.g. 404 channel): back off, give up after 3 tries instead of looping forever
+            self.fails = self.fails + 1 if self.bytes == got else 0
+            if self.fails >= 3:
+                self.gave_up = time.time()
+                for q in list(self.viewers):
+                    q.put_nowait(None)
+                return
+            await asyncio.sleep(2 * self.fails + 1)
 
     def ensure_running(self):
         if not self.task or self.task.done():
@@ -233,13 +259,18 @@ def register(app):
         if _reaper_task is None or _reaper_task.done():
             _reaper_task = asyncio.create_task(_reaper())
         hi = ws.query_params.get("q") == "hi"
-        sk = (cid, hi)
+        enc = ws.query_params.get("enc") == "1"
+        sk = (cid, hi, enc)
         src = _sources.get(sk)
         if src and (src.agent_id, src.url) != (cam.agent_id, main_stream(cam.rtsp_url) if hi else cam.rtsp_url):
             src.stop()
             src = None
         if not src:
-            src = _sources[sk] = Source(cam, hi)
+            src = _sources[sk] = Source(cam, hi, enc)
+        if time.time() - src.gave_up < 60:  # dead channel: don't hammer the NVR, tell the player right away
+            await ws.send_json({"type": "status", "bytes": 0, "error": src.error or "камера не отдаёт поток", "dead": True})
+            await ws.close()
+            return
         q: asyncio.Queue = asyncio.Queue()
         src.viewers.add(q)
         src.ensure_running()

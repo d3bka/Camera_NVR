@@ -22,6 +22,7 @@ export class LivePlayer {
     this.hi = opts.hi !== undefined ? opts.hi : box.clientWidth > 900;  // big view: main (full quality) stream
     this.st = {mode: 'mp4', rx: 0, frames: 0, err: '', codec: '', srv: 0};
     this.closed = false; this.attempts = 0;
+    this.enc = localStorage['enc' + cid] === '1';  // this camera needed a clean re-encode before
     MS ? this.start() : this.jpeg('браузер без MediaSource');
     this.timer = setInterval(() => this.watch(), 1000);
   }
@@ -36,12 +37,12 @@ export class LivePlayer {
     v.onerror = () => this.fail('видео: ' + (v.error ? v.error.code + ' ' + (v.error.message || '') : 'ошибка'));
     this.t0 = Date.now(); this.queue = []; this.sb = null; this.liveAt = 0;
     ms.addEventListener('sourceopen', () => {
-      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + `/live/mp4/${this.cid}?q=${this.hi ? 'hi' : 'lo'}`);
+      const ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + `/live/mp4/${this.cid}?q=${this.hi ? 'hi' : 'lo'}&enc=${this.enc ? 1 : 0}`);
       ws.binaryType = 'arraybuffer';
       ws.onmessage = ev => {
         if (typeof ev.data === 'string') {
           const m = JSON.parse(ev.data);
-          if (m.type === 'status') { this.st.srv = m.bytes; if (m.error) this.st.err = m.error; }
+          if (m.type === 'status') { this.st.srv = m.bytes; if (m.error) this.st.err = m.error; if (m.dead) this.dead = true; }
           return;
         }
         const u8 = new Uint8Array(ev.data); this.st.rx += u8.length;
@@ -83,7 +84,7 @@ export class LivePlayer {
       v.playbackRate = end - v.currentTime > 1.2 ? 1.1 : 1;
       if (v.paused) v.play().catch(() => {});
     }
-    if (v.readyState >= 2 && v.currentTime !== this.lastT) { this.lastT = v.currentTime; this.liveAt = Date.now(); this.st.frames++; }
+    if (v.readyState >= 2 && v.currentTime !== this.lastT) { this.lastT = v.currentTime; this.liveAt = Date.now(); this.st.frames++; this.st.err = ''; }
     // no picture for 15 s (first keyframe can take a few seconds): use JPEG frames
     if (Date.now() - (this.liveAt || this.t0) > 15000) this.fail(this.st.err || (this.st.rx ? 'данные есть, кадров нет' : 'видео не пришло'));
   }
@@ -91,17 +92,26 @@ export class LivePlayer {
   info() {
     const v = this.video, b = v && v.buffered; let r = '';
     if (b) for (let i = 0; i < b.length; i++) r += b.start(i).toFixed(1) + '-' + b.end(i).toFixed(1) + ' ';
-    return `режим ${this.st.mode.toUpperCase()}${this.hi ? ' HD' : ''} · браузер получил ${Math.round(this.st.rx / 1024)} КБ` +
+    return `режим ${this.st.mode.toUpperCase()}${this.enc && this.st.mode === 'mp4' ? '+H264' : ''}${this.hi ? ' HD' : ''} · браузер получил ${Math.round(this.st.rx / 1024)} КБ` +
       (this.st.srv ? ` · сервер получил ${Math.round(this.st.srv / 1024)} КБ` : '') + (this.st.codec ? ` · ${this.st.codec}` : '') +
       (v ? ` · rs=${v.readyState} t=${v.currentTime.toFixed(1)} buf=${r || 'пусто'}` : '') + (this.st.err ? ` · ${this.st.err}` : '');
   }
   restart(why) {
     this.st.err = why; this.teardown();
     if (this.closed) return;
-    if (this.attempts >= 3 && !this.everLive) return this.jpeg(why);
+    if (this.dead || (this.attempts >= 3 && !this.everLive)) return this.fail(this.st.err || why);
     setTimeout(() => { if (!this.closed && this.st.mode === 'mp4') this.start(); }, 2000);
   }
-  fail(msg) { if (this.st.mode !== 'mp4') return; this.st.err = msg; this.jpeg(msg); }
+  fail(msg) {
+    if (this.st.mode !== 'mp4') return;
+    this.st.err = msg;
+    if (!this.enc && !this.dead) {  // browser rejected the camera's own stream: ask for a clean H.264 re-encode
+      this.enc = true; localStorage['enc' + this.cid] = '1';
+      this.teardown(); this.attempts = 0; this.st.codec = '';
+      return this.start();
+    }
+    this.jpeg(msg);
+  }
   teardown() {
     if (this.liveAt) this.everLive = true;
     if (this.ws) { this.ws.onclose = null; this.ws.onmessage = null; try { this.ws.close(); } catch (e) {} this.ws = null; }
