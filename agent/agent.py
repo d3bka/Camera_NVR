@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -528,6 +528,109 @@ def self_update(server, token, new_version):
     os.execv(sys.executable, args)
 
 
+def _rtsp_probe(url, seconds=6):
+    """Do what go2rtc does: DESCRIBE/SETUP/PLAY over TCP and count received video bytes."""
+    from urllib.parse import urlparse, unquote
+    u = urlparse(url)
+    user, pw = unquote(u.username or ""), unquote(u.password or "")
+    clean = f"rtsp://{u.hostname}:{u.port or 554}{u.path}" + (f"?{u.query}" if u.query else "")
+    sock = socket.create_connection((u.hostname, u.port or 554), timeout=8)
+    sock.settimeout(8)
+    st = {"cseq": 0, "auth": None, "buf": b""}
+
+    def req(method, uri, extra=""):
+        for _ in range(2):
+            st["cseq"] += 1
+            hdr = f"{method} {uri} RTSP/1.0\r\nCSeq: {st['cseq']}\r\nUser-Agent: CameraNVR-Agent\r\n{extra}"
+            if st["auth"]:
+                realm, nonce = st["auth"]
+                ha1 = _hl.md5(f"{user}:{realm}:{pw}".encode()).hexdigest()
+                ha2 = _hl.md5(f"{method}:{uri}".encode()).hexdigest()
+                resp = _hl.md5(f"{ha1}:{nonce}:{ha2}".encode()).hexdigest()
+                hdr += (f'Authorization: Digest username="{user}", realm="{realm}", nonce="{nonce}", '
+                        f'uri="{uri}", response="{resp}"\r\n')
+            sock.sendall((hdr + "\r\n").encode())
+            while b"\r\n\r\n" not in st["buf"]:
+                d = sock.recv(65536)
+                if not d:
+                    raise ConnectionError("connection closed by NVR")
+                st["buf"] += d
+            head, st["buf"] = st["buf"].split(b"\r\n\r\n", 1)
+            head = head.decode("utf-8", "replace")
+            m = _re.search(r"Content-Length:\s*(\d+)", head, _re.I)
+            n = int(m.group(1)) if m else 0
+            while len(st["buf"]) < n:
+                st["buf"] += sock.recv(65536)
+            body, st["buf"] = st["buf"][:n].decode("utf-8", "replace"), st["buf"][n:]
+            code = int(head.split(" ", 2)[1])
+            if code == 401 and not st["auth"]:
+                m = _re.search(r'Digest\s+realm="([^"]*)".*?nonce="([^"]*)"', head, _re.I | _re.S)
+                if not m:
+                    if "Basic" in head:
+                        st["auth"] = None
+                        extra += "Authorization: Basic " + _b64.b64encode(f"{user}:{pw}".encode()).decode() + "\r\n"
+                        continue
+                    return code, head, body
+                st["auth"] = (m.group(1), m.group(2))
+                continue
+            return code, head, body
+        return code, head, body
+
+    code, head, sdp = req("DESCRIBE", clean, "Accept: application/sdp\r\n")
+    if code != 200:
+        return f"DESCRIBE -> {code} ({head.splitlines()[0]})"
+    vid = sdp.split("m=video", 1)
+    if len(vid) < 2:
+        return "в потоке нет видео (SDP без m=video)"
+    codec = (_re.search(r"a=rtpmap:\d+\s+([\w.-]+)/", vid[1]) or [None, "?"])[1]
+    ctrl = (_re.search(r"a=control:(\S+)", vid[1]) or [None, ""])[1]
+    base = (_re.search(r"Content-Base:\s*(\S+)", head, _re.I) or [None, clean.rstrip("/") + "/"])[1]
+    track = ctrl if ctrl.startswith("rtsp://") else base.rstrip("/") + "/" + ctrl.lstrip("/") if ctrl and ctrl != "*" else base
+    code, head, _ = req("SETUP", track, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n")
+    if code != 200:
+        return f"codec {codec}; SETUP -> {code}"
+    sess = (_re.search(r"Session:\s*([^;\r\n]+)", head, _re.I) or [None, ""])[1]
+    code, head, _ = req("PLAY", clean, f"Session: {sess}\r\nRange: npt=0.000-\r\n")
+    if code != 200:
+        return f"codec {codec}; PLAY -> {code}"
+    got, t0 = len(st["buf"]), time.time()
+    try:
+        while time.time() - t0 < seconds:
+            d = sock.recv(65536)
+            if not d:
+                break
+            got += len(d)
+    except socket.timeout:
+        pass
+    sock.close()
+    return f"codec {codec}; видео за {seconds}с: {got // 1024} КБ" + ("" if got > 10240 else "  <-- ПОТОК НЕ ИДЁТ")
+
+
+def run_diag(a):
+    print(f"[diag] agent v{VERSION}, python {sys.version.split()[0]}, ffmpeg: {FFMPEG or 'нет'}")
+    try:
+        cfg = api(a.server, a.token, "GET", "/api/agent/config")
+        print(f"[diag] server OK, cameras: {len(cfg.get('cameras', []))}, server agent version: {cfg.get('agent_version', '?')}")
+    except Exception as e:
+        print(f"[diag] server API FAILED: {e}")
+        return
+    url = a.server.rstrip("/").replace("https://", "wss://").replace("http://", "ws://") + "/api/agent/stream/diag"
+    try:
+        _WS(url, {"Authorization": f"Bearer {a.token}", "User-Agent": f"CameraNVR-Agent/{VERSION}"}).close()
+        print("[diag] websocket: accepted (unexpected)")
+    except Exception as e:
+        ok = "403" in str(e)
+        print(f"[diag] websocket to server: {'OK (сервер отвечает)' if ok else 'FAILED: ' + str(e)}")
+    for cam in cfg.get("cameras", []):
+        safe = cam["rtsp_url"].split("@")[-1]
+        try:
+            res = _rtsp_probe(cam["rtsp_url"])
+        except Exception as e:
+            res = f"ОШИБКА: {e}"
+        print(f"[diag] {cam['name'][:24]:24} {safe}: {res}")
+    print("[diag] готово. Скопируйте весь вывод и отправьте.")
+
+
 TASK = "CameraNVR-Agent"
 
 
@@ -593,6 +696,7 @@ def main():
     ap.add_argument("--install", action="store_true", help="autostart in background (Windows task / systemd unit)")
     ap.add_argument("--uninstall", action="store_true", help="remove autostart")
     ap.add_argument("--log", action="store_true", help="write output to camnvr_agent.log next to this file")
+    ap.add_argument("--diag", action="store_true", help="check server, websocket and RTSP of every camera, then exit")
     ap.add_argument("--no-update", action="store_true", help="do not auto-update from the server")
     a = ap.parse_args()
     if a.uninstall:
@@ -611,6 +715,8 @@ def main():
     FFMPEG = find_ffmpeg(a.ffmpeg)
     if a.install:
         return install_autostart(a)
+    if a.diag:
+        return run_diag(a)
     threading.Thread(target=syslog_server, args=(a.syslog_port,), daemon=True).start()
     threading.Thread(target=log_forwarder, args=(a.server, a.token), daemon=True).start()
     def job_poller():  # quick reaction to "import channels from NVR" requests
