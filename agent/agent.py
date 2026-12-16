@@ -22,7 +22,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 log_q: "queue.Queue[dict]" = queue.Queue(maxsize=5000)
 
 
@@ -82,36 +82,88 @@ def find_ffmpeg(explicit=""):
 _snap_warned: set = set()
 
 
-def snapshot(cam):
-    ff = FFMPEG
-    if not ff:
-        return None
-    fd, path = tempfile.mkstemp(suffix=".jpg")
-    os.close(fd)
-    err = ""
+def _http_snapshot(cam):
+    """JPEG straight from the camera/NVR over HTTP (Hikvision ISAPI, Dahua CGI). Fast and light."""
+    from urllib.parse import urlparse, unquote
+    u = urlparse(cam["rtsp_url"])
+    user, pw = unquote(u.username or ""), unquote(u.password or "")
+    path = (u.path or "") + ("?" + u.query if u.query else "")
+    ports = [cam.get("http_port")] if cam.get("http_port") else [80]
+    urls = []
+    m = _re.search(r"/Streaming/(?:Channels|tracks)/(\d+?)(0[1-3])\b", path, _re.I)
+    if m:
+        ch = m.group(1)
+        urls += [f"/ISAPI/Streaming/channels/{ch}01/picture", f"/ISAPI/Streaming/channels/{ch}02/picture",
+                 f"/Streaming/channels/{ch}01/picture"]
+    m = _re.search(r"channel=(\d+)", path)
+    if m:
+        urls += [f"/cgi-bin/snapshot.cgi?channel={m.group(1)}"]
+    last = ""
+    for port in ports:
+        base = f"http://{u.hostname}:{port}"
+        for p in urls:
+            try:
+                with _opener(base, user, pw).open(urllib.request.Request(base + p), timeout=10) as r:
+                    data = r.read()
+                if data[:2] == b"\xff\xd8":
+                    return data, ""
+                last = f"HTTP {p}: not a JPEG"
+            except urllib.error.HTTPError as e:
+                last = f"HTTP {p}: {e.code}"
+            except Exception as e:
+                last = f"HTTP {base}: {e}"
+    return None, last
+
+
+def _ffmpeg_grab(ff, url, transport, path):
     try:
-        for transport in ("tcp", "udp"):
-            p = subprocess.run([ff, "-loglevel", "error", "-y", "-rtsp_transport", transport, "-i", cam["rtsp_url"],
-                                "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "6", path],
-                               timeout=25, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            if os.path.getsize(path) > 0:
-                with open(path, "rb") as f:
-                    return f.read()
-            err = p.stderr.decode("utf-8", "ignore").strip().splitlines()[-1:] or ["no output"]
-            err = err[0]
+        p = subprocess.run([ff, "-loglevel", "error", "-y", "-rtsp_transport", transport, "-i", url,
+                            "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "6", path],
+                           timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     except subprocess.TimeoutExpired:
-        err = "timeout 25s"
-    except Exception as e:
-        err = str(e)
-    finally:
+        return False, "timeout 20s"
+    if os.path.getsize(path) > 0:
+        return True, ""
+    e = p.stderr.decode("utf-8", "ignore").strip().splitlines()[-1:] or ["no output"]
+    return False, e[0]
+
+
+def snapshot(cam):
+    img, http_err = _http_snapshot(cam)
+    if img:
+        return img
+    ff = FFMPEG
+    errs = [http_err] if http_err else []
+    if ff:
+        urls = [cam["rtsp_url"]]
+        # substream missing/disabled on many NVR channels: fall back to the main stream
+        main = _re.sub(r"(/Streaming/(?:Channels|tracks)/\d+?)0[23]\b", r"\g<1>01", cam["rtsp_url"], flags=_re.I)
+        main = _re.sub(r"subtype=[12]", "subtype=0", main)
+        if main != cam["rtsp_url"]:
+            urls.append(main)
+        fd, path = tempfile.mkstemp(suffix=".jpg")
+        os.close(fd)
         try:
-            os.remove(path)
-        except OSError:
-            pass
+            for url in urls:
+                for transport in ("tcp", "udp"):
+                    ok, err = _ffmpeg_grab(ff, url, transport, path)
+                    if ok:
+                        with open(path, "rb") as f:
+                            return f.read()
+                    errs.append(f"{url.split('@')[-1].split('/', 1)[-1]} {transport}: {err}")
+                    if "404" in err or "401" in err:
+                        break  # same answer over UDP
+        except Exception as e:
+            errs.append(str(e))
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
     if cam["id"] not in _snap_warned:
         _snap_warned.add(cam["id"])
         safe = cam["rtsp_url"].split("@")[-1]
-        print(f"[agent] snapshot failed for '{cam['name']}' (rtsp://{safe}): {err}")
+        print(f"[agent] snapshot failed for '{cam['name']}' (rtsp://{safe}):\n         " + "\n         ".join(errs))
     return None
 
 
@@ -489,7 +541,7 @@ def main():
                     return False
 
                 def snap_all(batch):
-                    ok = sum(1 for r in ThreadPoolExecutor(4).map(send, batch) if r)
+                    ok = sum(1 for r in ThreadPoolExecutor(2).map(send, batch) if r)
                     print(f"[agent] snapshots sent: {ok}/{len(batch)}")
 
                 threading.Thread(target=snap_all, args=([c for c in cams if c["id"] in online],), daemon=True).start()
