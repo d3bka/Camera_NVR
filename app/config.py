@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     # monitoring
     check_interval: int = 30  # seconds
     offline_after_failures: int = 2
-    snapshot_interval: int = 120  # seconds, 0 = disable
+    snapshot_interval: int = 30  # seconds, 0 = disable (doubled automatically when the server is busy)
     snapshot_retention_hours: int = 24
     media_dir: str = "/data/media"
 

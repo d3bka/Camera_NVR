@@ -10,7 +10,8 @@ from .config import settings
 from .db import Session, init_db
 from .ingest import handle_log_line
 from .models import Agent, Camera, Event, Snapshot, Tenant, now
-from .monitor import check_camera, cleanup_media, grab_snapshot, set_status, snapshot_path, store_snapshot
+from .monitor import (check_camera, cleanup_media, effective_snapshot_interval, grab_snapshot, set_status,
+                      snapshot_path, store_snapshot)
 from .notify import esc, notify_admins, notify_tenant
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -76,7 +77,7 @@ async def snapshot_loop():
             await asyncio.gather(*(snap(c, t) for c, t in cams))
         except Exception:
             log.exception("snapshot loop")
-        await asyncio.sleep(settings.snapshot_interval)
+        await asyncio.sleep(effective_snapshot_interval())
 
 
 async def subscription_loop():

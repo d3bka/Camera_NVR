@@ -14,7 +14,7 @@ from .db import Session, init_db
 from .ingest import handle_alarm, handle_log_line
 from .intel import client_ip
 from .models import SECURITY_KINDS, Agent, Camera, Event, Payment, Plan, Snapshot, Tenant, User, now
-from .monitor import set_status, store_snapshot, snapshot_path
+from .monitor import effective_snapshot_interval, set_status, snapshot_path, store_snapshot
 from .security import hash_password, verify_password
 from .vendors import VENDORS
 
@@ -558,7 +558,7 @@ async def agent_config(request: Request, s=Depends(db)):
         await notify_tenant(s, a.tenant_id, f"✅ Агент «{esc(a.name)}» снова на связи")
     cams = (await s.execute(select(Camera).where(Camera.agent_id == a.id, Camera.enabled.is_(True)))).scalars().unique()
     return {
-        "active": t.is_active, "agent_version": AGENT_VERSION, "interval": settings.check_interval, "snapshot_interval": settings.snapshot_interval,
+        "active": t.is_active, "agent_version": AGENT_VERSION, "interval": settings.check_interval, "snapshot_interval": effective_snapshot_interval(),
         "cameras": [{"id": c.id, "name": c.name, "host": c.host, "rtsp_port": c.rtsp_port, "http_port": c.http_port,
                      "rtsp_url": c.rtsp_url, "syslog_ip": c.syslog_ip} for c in cams] if t.is_active else [],
     }

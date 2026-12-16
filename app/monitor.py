@@ -54,6 +54,55 @@ def snapshot_path(cam: Camera) -> tuple[str, str]:
     return rel, os.path.join(settings.media_dir, rel)
 
 
+_last_frame: dict[int, tuple] = {}  # camera id -> (thumb of last indexed frame, its time, unindexed file shown now)
+
+
+def effective_snapshot_interval() -> int:
+    """Snapshot interval adapted to the server load (the host may run other services too)."""
+    base = settings.snapshot_interval
+    try:
+        load = os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (OSError, AttributeError):
+        return base
+    return base * 3 if load > 1.2 else base * 2 if load > 0.85 else base
+
+
+def prepare_snapshot(cam_id: int, full: str) -> bool:
+    """Shrink the picture (disk) and tell whether it shows something new. Near-identical frames (empty yard at
+    night) are kept only as the current picture: not stored in the archive and not sent to the AI."""
+    import time
+
+    from PIL import Image, ImageChops
+
+    try:
+        img = Image.open(full)
+        img.load()
+        if img.width > 1280:
+            img = img.resize((1280, round(img.height * 1280 / img.width)))
+        img = img.convert("RGB")
+        img.save(full, "JPEG", quality=72, optimize=True)
+        th = img.resize((64, 36))
+    except Exception as e:
+        log.debug("snapshot prepare failed: %s", e)
+        return True
+    prev = _last_frame.get(cam_id)
+    t = time.time()
+    if prev:
+        r, g, b = ImageChops.difference(th, prev[0]).split()
+        moved = sum(ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 20 else 0)
+                    .histogram()[255:])
+        if moved < 3 and t - prev[1] < 600:  # fewer than 3 of 64x36 cells changed  # nothing changed (re-index at least every 10 min)
+            if prev[2] and prev[2] != full:
+                try:
+                    os.remove(prev[2])
+                except OSError:
+                    pass
+            _last_frame[cam_id] = (prev[0], prev[1], full)
+            return False
+    _last_frame[cam_id] = (th, t, None)
+    return True
+
+
 def analyze_tamper(path: str) -> str | None:
     """Cheap image AI: detect covered / blinded / defocused camera."""
     try:
@@ -116,6 +165,9 @@ async def set_status(session, cam: Camera, online: bool):
 
 async def store_snapshot(session, cam: Camera, rel: str, full: str, ai_client=None, tenant_ai: bool = False):
     cam.last_snapshot = rel
+    if not await asyncio.to_thread(prepare_snapshot, cam.id, full):
+        await session.commit()
+        return
     snap = Snapshot(tenant_id=cam.tenant_id, camera_id=cam.id, path=rel)
     if ai_client and tenant_ai:
         snap.embedding = await ai_client.embed_image(full)
