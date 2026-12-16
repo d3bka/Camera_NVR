@@ -127,7 +127,32 @@ async def logout(request: Request):
 
 
 # ---------------------------------------------------------------- client pages
+def _wall_cams(cams):
+    return [{"id": c.id, "name": c.name, "group": c.group or "Без группы", "status": c.status,
+             "snap": f"/media/{c.last_snapshot}" if c.last_snapshot else ""} for c in cams if c.enabled]
+
+
 @app.get("/app", response_class=HTMLResponse)
+async def wall(request: Request, group: str = "", user=Depends(client_user), s=Depends(db)):
+    cams = (await s.execute(select(Camera).where(Camera.tenant_id == user.tenant_id)
+                            .order_by(Camera.group, Camera.name))).scalars().unique().all()
+    if not cams:
+        return RedirectResponse("/app/overview", 303)
+    groups: dict[str, list] = {}
+    for c in cams:
+        groups.setdefault(c.group or "Без группы", []).append(c)
+    return render(request, "wall.html", user=user, groups=groups, group=group, wall=_wall_cams(cams),
+                  live=bool(settings.live_url))
+
+
+@app.get("/api/wall")
+async def wall_data(user=Depends(client_user), s=Depends(db)):
+    cams = (await s.execute(select(Camera).where(Camera.tenant_id == user.tenant_id)
+                            .order_by(Camera.group, Camera.name))).scalars().unique().all()
+    return {"cams": _wall_cams(cams)}
+
+
+@app.get("/app/overview", response_class=HTMLResponse)
 async def dashboard(request: Request, group: str = "", status: str = "", live: int = 0, user=Depends(client_user), s=Depends(db)):
     cams = (await s.execute(select(Camera).where(Camera.tenant_id == user.tenant_id)
                             .order_by(Camera.group, Camera.name))).scalars().unique().all()

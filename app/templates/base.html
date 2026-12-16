@@ -11,7 +11,8 @@
 <a href="/admin/plans" class="{{ 'on' if p.startswith('/admin/plans') }}">📦 Тарифы</a>
 <a href="/admin/events" class="{{ 'on' if p.startswith('/admin/events') }}">🛡 Атаки (все)</a>
 {% else %}
-<a href="/app" class="{{ 'on' if p == '/app' }}">📺 Все камеры</a>
+<a href="/app" class="{{ 'on' if p == '/app' }}">📺 Видеостена</a>
+<a href="/app/overview" class="{{ 'on' if p == '/app/overview' }}">📋 Обзор и статус</a>
 <a href="/search" class="{{ 'on' if p.startswith('/search') }}">🤖 Умный поиск</a>
 <a href="/events" class="{{ 'on' if p.startswith('/events') }}">🛡 Безопасность</a>
 <a href="/cameras/new" class="{{ 'on' if p.startswith('/cameras/new') }}">➕ Добавить камеру</a>

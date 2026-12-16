@@ -6,7 +6,7 @@
 <a href="?group={{ group|urlencode }}&status=online" class="{{ 'on' if status == 'online' }}">🟢 {{ stats.online }}</a>
 <a href="?group={{ group|urlencode }}&status=offline" class="{{ 'on' if status == 'offline' }}">🔴 {{ stats.offline }}</a></div>
 <select id="size" style="width:auto;padding:6px 8px" title="Размер плиток"><option value="320px">▣ Крупно</option><option value="220px" selected>▦ Средне</option><option value="140px">▩ Мелко</option><option value="90px">⣿ 400+</option></select>
-{% if settings.live_url %}<a class="btn sm {{ '' if live else 'sec' }}" href="?group={{ group|urlencode }}&status={{ status }}&live={{ 0 if live else 1 }}">🔴 {{ 'Выключить видео' if live else 'Живое видео' }}</a>{% endif %}
+<a class="btn sm" href="/app{{ '?group=' ~ group|urlencode if group }}">📺 Видеостена</a>
 <a class="btn sm" href="/cameras/new">➕ Камера</a><a class="btn sm sec" href="/cameras/import">📥 Импорт с NVR</a>
 <span style="flex:1"></span>
 {% if not tg %}<a class="chip warn" href="/settings">📲 Telegram не подключён</a>{% else %}<span class="chip ok">📲 Telegram подключён</span>{% endif %}

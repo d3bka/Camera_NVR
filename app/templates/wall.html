@@ -1,0 +1,107 @@
+{% extends "base.html" %}{% block title %}Видеостена · {{ settings.brand_name }}{% endblock %}{% block content %}
+<style>
+main:has(.wall){padding:0;display:flex;flex-direction:column;height:100vh}
+main:has(.wall)>.flash,main:has(.wall)>.banner{margin:6px 10px}
+video-stream div{display:none!important}
+body.wide .side{display:none}
+.wall{display:flex;flex-direction:column;flex:1;min-height:0;background:#000}
+.wall:fullscreen .wbar{display:none}
+.wbar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wbar select{width:auto;padding:5px 8px;background:var(--bg)}
+.wbar .st{font-size:13px;color:var(--mut);white-space:nowrap}.wbar .st b{color:var(--text)}
+.lay{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px}
+.lay button,.ib{background:none;border:0;color:var(--mut);padding:5px 7px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px}
+.lay button:hover,.ib:hover{color:var(--text);background:var(--panel2)}
+.lay button.on{background:var(--acc);color:#fff}
+.lay i{display:grid;width:16px;height:16px;gap:1.5px;grid-template-columns:repeat(var(--k),1fr)}
+.lay i b{background:currentColor;border-radius:1px;opacity:.9}
+.pg{display:inline-flex;align-items:center;gap:2px;font-size:13px;color:var(--mut)}
+.wgrid{flex:1;display:grid;gap:2px;background:#000;grid-template-columns:repeat(var(--n),1fr);grid-template-rows:repeat(var(--n),1fr);min-height:0}
+.cell{position:relative;background:#06080e center/cover no-repeat;overflow:hidden;cursor:pointer;outline:1px solid #111827;min-height:0}
+.cell:hover{outline:2px solid var(--acc);z-index:1}
+.cell video-stream,.cell video{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cell video{object-fit:cover;background:transparent}
+.wgrid.one .cell{cursor:zoom-out}.wgrid.one .cell video{object-fit:contain}.wgrid.one .cell{background-size:contain}
+.cell .nm{position:absolute;left:0;top:0;right:0;padding:4px 8px;font-size:12px;background:linear-gradient(#000b,transparent);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.cell .nm small{color:#9aa3bf}
+.cell .lvb{position:absolute;right:6px;top:5px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#fff;background:#ff3b5ccc;padding:0 5px;border-radius:4px;pointer-events:none}
+.cell .off{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:#000b;color:var(--bad);font-weight:700;font-size:13px;pointer-events:none}
+.cell .off small{color:var(--mut);font-weight:500}
+.cell.empty{cursor:default;background:#05070c}.cell.empty:hover{outline:1px solid #111827}
+.cell .open{position:absolute;right:8px;bottom:8px;display:none}
+.wgrid.one .cell .open{display:inline-flex}
+.wgrid.n6 .nm,.wgrid.n5 .nm{font-size:11px;padding:2px 6px}
+.hint{font-size:12px;color:var(--mut)}
+@media(max-width:800px){main:has(.wall){height:auto}.wall{min-height:80vh}.cell.empty{display:none}.wgrid{grid-template-columns:repeat(min(var(--n),2),1fr);grid-template-rows:none;flex:none}.cell{aspect-ratio:16/9}.wgrid.one{grid-template-columns:1fr}.hint,.wide-b{display:none}}
+</style>
+<div class="wall" id="wall">
+<div class="wbar">
+<button class="ib wide-b" id="wideB" title="Скрыть/показать меню">☰</button>
+<select id="grp"><option value="">🏢 Все объекты</option>{% for g, cs in groups.items() %}<option value="{{ g }}" {{ 'selected' if g == group }}>{{ g }} ({{ cs|length }})</option>{% endfor %}</select>
+<span class="st" id="st"></span>
+<span class="lay" id="lay"></span>
+<span class="pg"><button class="ib" id="prev" title="Предыдущая страница (←)">◀</button><span id="pgn"></span><button class="ib" id="next" title="Следующая страница (→)">▶</button></span>
+<span style="flex:1"></span>
+<span class="hint">Клик по камере: на весь экран · 1–6 раскладка · F полноэкранный</span>
+<button class="ib" id="fs" title="Полноэкранный режим (F)">⛶</button>
+</div>
+<div class="wgrid" id="g"></div>
+</div>
+{% if live %}<script type="module">import '/live/video-stream.js';</script>{% endif %}
+<script>
+const LIVE={{ 'true' if live else 'false' }};
+let cams={{ wall|tojson }};
+const LAYS=[1,2,3,4,5,6];
+const S=JSON.parse(localStorage.wall||'{}');
+let n=S.n||(cams.length<=1?1:cams.length<=4?2:cams.length<=9?3:4), page=0, focus=null;
+let grp=document.getElementById('grp').value;
+const G=document.getElementById('g'), W=document.getElementById('wall');
+if(localStorage.wide==='1')document.body.classList.add('wide');
+document.getElementById('wideB').onclick=()=>{document.body.classList.toggle('wide');localStorage.wide=document.body.classList.contains('wide')?'1':'0'};
+const lay=document.getElementById('lay');
+LAYS.forEach(k=>{const b=document.createElement('button');b.dataset.k=k;b.title=k===1?'1 камера':k+'×'+k+' ('+k*k+' камер)';
+  b.innerHTML='<i style="--k:'+k+'">'+'<b></b>'.repeat(k*k)+'</i>'+(k>1?'<span>'+k*k+'</span>':'');b.onclick=()=>{focus=null;setN(k)};lay.appendChild(b)});
+function list(){return cams.filter(c=>!grp||c.group===grp)}
+function save(){localStorage.wall=JSON.stringify({n})}
+function setN(k){const first=page*n*n;n=k;page=Math.floor(first/(n*n));save();draw()}
+function esc(s){return String(s).replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))}
+function player(c){const v=document.createElement('video-stream');
+  customElements.whenDefined('video-stream').then(()=>{v.mode='mse';v.src=new URL('/live/ws/'+c.id,location.href)});return v}
+new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(x=>{const vs=x.tagName==='VIDEO'?[x]:x.querySelectorAll?x.querySelectorAll('video'):[];
+  vs.forEach(v=>{v.controls=false;v.muted=true;v.playsInline=true})}))).observe(document.getElementById('g'),{childList:true,subtree:true});
+function cell(c){
+  const d=document.createElement('div');d.className='cell';
+  if(!c){d.classList.add('empty');return d}
+  d.dataset.id=c.id;d.dataset.st=c.status;
+  if(c.snap)d.style.backgroundImage='url("'+c.snap+'")';
+  const on=c.status!=='offline';
+  if(LIVE&&on)d.appendChild(player(c));
+  d.insertAdjacentHTML('beforeend','<div class="nm"><i class="dot '+c.status+'"></i>'+esc(c.name)+' <small>'+esc(c.group)+'</small></div>'+
+    (LIVE&&on?'<span class="lvb">LIVE</span>':'')+(on?'':'<div class="off">НЕТ СВЯЗИ<small>последний кадр</small></div>')+
+    '<a class="btn sm sec open" href="/cameras/'+c.id+'" onclick="event.stopPropagation()">Карточка камеры →</a>');
+  d.onclick=()=>{if(focus){focus=null}else{focus=c.id}draw()};
+  return d}
+function draw(){
+  const L=list(), one=focus!==null, k=one?1:n, per=k*k, pages=Math.max(1,Math.ceil(L.length/per));
+  if(page>=pages)page=pages-1;
+  G.style.setProperty('--n',k);G.className='wgrid n'+k+(one?' one':'');
+  const show=one?[cams.find(c=>c.id===focus)]:L.slice(page*per,page*per+per);
+  const want=show.map(c=>c?c.id+':'+c.status:'-').join(',');
+  if(G.dataset.key!==want){G.dataset.key=want;G.replaceChildren(...show.map(cell));if(!one)for(let i=show.length;i<per;i++)G.appendChild(cell(null))}
+  lay.querySelectorAll('button').forEach(b=>b.classList.toggle('on',!one&&+b.dataset.k===n));
+  document.getElementById('pgn').textContent=one?'—':(page+1)+' / '+pages;
+  const on=L.filter(c=>c.status==='online').length, off=L.filter(c=>c.status==='offline').length;
+  document.getElementById('st').innerHTML='<b>'+L.length+'</b> камер · 🟢 '+on+(off?' · 🔴 <b style="color:var(--bad)">'+off+'</b>':'');
+}
+function go(d){const L=list(),per=n*n,pages=Math.max(1,Math.ceil(L.length/per));focus=null;page=(page+d+pages)%pages;draw()}
+document.getElementById('prev').onclick=()=>go(-1);document.getElementById('next').onclick=()=>go(1);
+document.getElementById('grp').onchange=e=>{grp=e.target.value;page=0;focus=null;history.replaceState(null,'',grp?'?group='+encodeURIComponent(grp):'/app');draw()};
+const fs=()=>document.fullscreenElement?document.exitFullscreen():W.requestFullscreen().catch(()=>{});
+document.getElementById('fs').onclick=fs;
+addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea'))return;
+  if(e.key>='1'&&e.key<='6'){focus=null;setN(+e.key)}else if(e.key==='ArrowRight')go(1);else if(e.key==='ArrowLeft')go(-1);
+  else if(e.key==='Escape'&&focus!==null){focus=null;draw()}else if(e.key==='f'||e.key==='F'||e.key==='а'||e.key==='А')fs()});
+draw();
+setInterval(async()=>{try{const r=await fetch('/api/wall');if(r.ok){cams=(await r.json()).cams;draw()}}catch(e){}},30000);
+</script>
+{% endblock %}
