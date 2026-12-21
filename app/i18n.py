@@ -48,6 +48,9 @@ RU = dict(
     contacts="Контакты", rights="Все права защищены.",
     tg_alert1="Камера не работает", tg_alert2="Подбор пароля к камере", tg_alert3="Камера снова работает", tg_alert4="ИИ: камеру закрыли",
     offline="НЕТ СВЯЗИ",
+    night_t="Ночью камера на складе погасла", night_p="Никто не заметил. Через неделю понадобилась запись, а её нет.", day="день", days_word="дней",
+    flip_t="Теперь вы узнаете через 5 секунд", flip_p="Проверяем каждую камеру каждые 30 секунд и сразу пишем в Telegram, вам и охране.",
+    sec_word="секунд", live_t="Смотрите любую камеру с телефона", brands_t="Подходят любые камеры и регистраторы",
 )
 
 UZ = dict(
@@ -98,6 +101,9 @@ UZ = dict(
     contacts="Kontaktlar", rights="Barcha huquqlar himoyalangan.",
     tg_alert1="Kamera ishlamayapti", tg_alert2="Kameraga parol terilmoqda", tg_alert3="Kamera yana ishlayapti", tg_alert4="AI: kamera yopildi",
     offline="ALOQA YO'Q",
+    night_t="Tunda ombordagi kamera o'chib qoldi", night_p="Hech kim sezmadi. Bir haftadan keyin yozuv kerak bo'ldi, lekin u yo'q.", day="kun", days_word="kun",
+    flip_t="Endi buni 5 soniyada bilasiz", flip_p="Har bir kamerani har 30 soniyada tekshiramiz va darhol Telegramga yozamiz: sizga va qo'riqchilarga.",
+    sec_word="soniya", live_t="Istalgan kamerani telefondan ko'ring", brands_t="Har qanday kamera va registrator mos keladi",
 )
 
 TEXTS = {"ru": RU, "uz": UZ}
