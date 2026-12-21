@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<div class="top"><h1>🛡 Безопасность и события</h1>
+<div class="top"><h1>Безопасность и события</h1>
 <div class="pill"><a href="?kind=security" class="{{ 'on' if kind == 'security' }}">Атаки и доступы</a>
 <a href="?kind=status" class="{{ 'on' if kind == 'status' }}">Работа камер</a><a href="?kind=all" class="{{ 'on' if kind == 'all' }}">Все</a></div></div>
 {% if top_ips and kind == 'security' %}<h2>Самые активные IP-адреса атак</h2>

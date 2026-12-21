@@ -1,10 +1,10 @@
 {% extends "base.html" %}{% block content %}
 <div class="top"><h1><i class="dot {{ cam.status }}"></i>{{ cam.name }} <span class="muted small">{{ cam.group }}</span></h1>
-<div><a class="btn sec sm" href="/cameras/{{ cam.id }}/edit">✏️ Изменить</a></div></div>
+<div><a class="btn sec sm" href="/cameras/{{ cam.id }}/edit">Изменить</a></div></div>
 <div class="row" style="align-items:start">
 <div>{% set live = settings.live_url and cam.status != 'offline' %}
 {% if live %}<div class="tile" id="player" style="aspect-ratio:16/9"></div>
-<p class="small muted">🔴 Живое видео · <a href="#" onclick="document.getElementById('player').requestFullscreen();return false">на весь экран</a></p>
+<p class="small muted">Живое видео · <a href="#" onclick="document.getElementById('player').requestFullscreen();return false">на весь экран</a></p>
 <script type="module">
 import {SmartPlayer} from '/static/live.js?v=10';
 const box=document.getElementById('player');box.style.position='relative';new SmartPlayer(box,{{ cam.id }});
@@ -14,7 +14,7 @@ const box=document.getElementById('player');box.style.position='relative';new Sm
 <p class="muted small">Статус: <b>{{ {'online':'работает','offline':'не работает','unknown':'проверяется'}[cam.status] }}</b>
 {% if cam.last_seen %} · на связи {{ cam.last_seen.strftime('%d.%m.%Y %H:%M') }} UTC{% endif %}
 · {{ 'через агента «' ~ cam.agent.name ~ '»' if cam.agent else 'прямое подключение' }}</p></div>
-<div class="card"><h2 style="margin-top:0">🔐 Защита камеры</h2>
+<div class="card"><h2 style="margin-top:0">Защита камеры</h2>
 <p class="small"><b>1. Безопасный веб-доступ.</b> Откройте камеру через шлюз: каждый вход фиксируется (IP, устройство, браузер), подбор пароля → тревога в Telegram. После этого закройте порт камеры в роутере.</p>
 {% if cam.agent %}<p class="small muted">Шлюз недоступен для камер за агентом — используйте syslog (п. 2).</p>
 {% else %}<p><a class="btn sm" target="_blank" href="{{ settings.gateway_url }}/open/{{ cam.proxy_token }}">Открыть веб-интерфейс камеры</a></p>

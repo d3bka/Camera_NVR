@@ -1,35 +1,53 @@
-<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}Camera NVR{% endblock %}</title><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@700&display=swap" rel="stylesheet"><link rel="stylesheet" href="/static/style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23ef4444'/></svg>"></head>
-<body>{% set fl = request.session.pop('flash', None) %}
-{% if user %}<div class="layout"><aside class="side" id="side"><div class="brand"><a href="/app" style="color:inherit;display:flex;gap:8px;align-items:center"><i></i>{{ settings.brand_name }}</a><button class="btn sec sm burger" onclick="document.getElementById('side').classList.toggle('open')">☰</button></div>
-<nav class="nav">{% set p = request.url.path %}
-{% if user.role == 'superadmin' %}
-<a href="/admin" class="{{ 'on' if p == '/admin' or p.startswith('/admin/tenants') }}">👥 Клиенты</a>
-<a href="/admin/payments" class="{{ 'on' if p.startswith('/admin/payments') }}">💳 Оплаты</a>
-<a href="/admin/plans" class="{{ 'on' if p.startswith('/admin/plans') }}">📦 Тарифы</a>
-<a href="/admin/events" class="{{ 'on' if p.startswith('/admin/events') }}">🛡 Атаки (все)</a>
+{% from "_ic.html" import ic %}<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{% block title %}{{ settings.brand_name }}{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="/static/uz.js?v=1"></script><script src="/static/i18n.js?v=1"></script>
+<link rel="stylesheet" href="/static/style.css?v=20">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%23e5304b'/></svg>"></head>
+<body>{% set fl = request.session.pop('flash', None) %}{% set p = request.url.path %}
+{% macro prefs(tour=False) %}<div class="prefs"><div class="lng" role="group" aria-label="Til / Язык"><button type="button" data-lang="uz">O‘z</button><button type="button" data-lang="ru" data-raw>Ру</button></div>
+<button type="button" class="icb" data-theme-set aria-label="Тёмная тема"><span class="moon">{{ ic('moon') }}</span><span class="sun">{{ ic('sun') }}</span></button>
+{% if tour %}<button type="button" class="icb tourb" data-tour aria-label="Обучение" title="Обучение">{{ ic('help') }}</button>{% endif %}</div>{% endmacro %}
+{% if user %}{% set admin = user.role == 'superadmin' %}
+<div class="mtop"><a class="brand" href="{{ '/admin' if admin else '/app/overview' }}"><i></i>{{ settings.brand_name }}</a>{{ prefs(not admin) }}<a class="icb" href="/logout" aria-label="Выйти">{{ ic('logout') }}</a></div>
+<div class="layout"><aside class="side" id="side">
+<a class="brand" href="{{ '/admin' if admin else '/app/overview' }}"><i></i><span>{{ settings.brand_name }}</span></a>
+<nav class="nav" aria-label="Меню">
+{% if admin %}
+<a href="/admin" class="{{ 'on' if p == '/admin' or p.startswith('/admin/tenants') }}">{{ ic('users') }}<span>Клиенты</span></a>
+<a href="/admin/payments" class="{{ 'on' if p.startswith('/admin/payments') }}">{{ ic('billing') }}<span>Оплаты</span></a>
+<a href="/admin/plans" class="{{ 'on' if p.startswith('/admin/plans') }}">{{ ic('box') }}<span>Тарифы</span></a>
+<a href="/admin/events" class="{{ 'on' if p.startswith('/admin/events') }}">{{ ic('shield') }}<span>Атаки (все)</span></a>
 {% else %}
-<a href="/app" class="{{ 'on' if p == '/app' }}">📺 Видеостена</a>
-<a href="/app/overview" class="{{ 'on' if p == '/app/overview' }}">📋 Обзор и статус</a>
-<a href="/search" class="{{ 'on' if p.startswith('/search') }}">🤖 Умный поиск</a>
-<a href="/events" class="{{ 'on' if p.startswith('/events') }}">🛡 Безопасность</a>
-<a href="/cameras/new" class="{{ 'on' if p.startswith('/cameras/new') }}">➕ Добавить камеру</a>
-<a href="/cameras/import" class="{{ 'on' if p.startswith('/cameras/import') }}">📥 Импорт с NVR</a>
-<a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">⚙️ Настройки</a>
-<a href="/billing" class="{{ 'on' if p.startswith('/billing') }}">💳 Подписка</a>
+<a href="/app/overview" id="n-overview" class="{{ 'on' if p == '/app/overview' }}">{{ ic('overview') }}<span>Обзор</span></a>
+<a href="/app" id="n-wall" class="{{ 'on' if p == '/app' }}">{{ ic('wall') }}<span>Видеостена</span></a>
+<a href="/search" id="n-search" class="{{ 'on' if p.startswith('/search') }}">{{ ic('search') }}<span>Умный поиск</span></a>
+<a href="/events" id="n-events" class="{{ 'on' if p.startswith('/events') }}">{{ ic('shield') }}<span>Безопасность</span></a>
+<a href="/cameras/new" id="n-add" class="{{ 'on' if p.startswith('/cameras/new') }}">{{ ic('add') }}<span>Добавить камеру</span></a>
+<a href="/cameras/import" id="n-import" class="{{ 'on' if p.startswith('/cameras/import') }}">{{ ic('import') }}<span>Импорт с NVR</span></a>
+<a href="/settings" id="n-settings" class="{{ 'on' if p.startswith('/settings') }}">{{ ic('settings') }}<span>Настройки</span></a>
+<a href="/billing" id="n-billing" class="{{ 'on' if p.startswith('/billing') }}">{{ ic('billing') }}<span>Подписка</span></a>
 {% if groups %}<div class="sec">Объекты</div>
-{% for g, cs in groups.items() %}<a href="/app?group={{ g|urlencode }}" class="{{ 'on' if group == g }}"><span>🏢 {{ g }}</span><small>{{ cs|length }}</small></a>{% endfor %}{% endif %}
+{% for g, cs in groups.items() %}<a href="/app?group={{ g|urlencode }}" class="{{ 'on' if group == g }}" title="{{ g }}">{{ ic('obj') }}<span data-raw>{{ g }}</span><small>{{ cs|length }}</small></a>{% endfor %}{% endif %}
 {% endif %}
-<div class="sec">Аккаунт</div>
-<a href="/logout">🚪 Выйти <small>{{ user.email }}</small></a>
-</nav></aside><main>
-{% if user.role != 'superadmin' and user.tenant %}{% set t = user.tenant %}
-{% if not t.is_active %}<div class="banner bad">⛔️ Подписка неактивна — мониторинг приостановлен. <a href="/billing">Продлить</a></div>
-{% elif t.days_left < 4 %}<div class="banner">⏳ {{ 'Пробный период' if t.on_trial else 'Подписка' }} заканчивается {{ t.ends_at.strftime('%d.%m.%Y') }}. <a href="/billing">Продлить</a></div>{% endif %}{% endif %}
+</nav>
+<div class="foot">{{ prefs(not admin) }}
+<div class="who"><div><b data-raw>{{ user.tenant.name if user.tenant else 'Администратор' }}</b><small data-raw>{{ user.email }}</small></div><a href="/logout" aria-label="Выйти" title="Выйти">{{ ic('logout') }}</a></div></div>
+</aside><main><div class="page">
+{% if not admin and user.tenant %}{% set t = user.tenant %}
+{% if not t.is_active %}<div class="banner bad">Подписка неактивна, мониторинг приостановлен. <a href="/billing">Продлить</a></div>
+{% elif t.days_left < 4 %}<div class="banner">{{ 'Пробный период' if t.on_trial else 'Подписка' }} заканчивается {{ t.ends_at.strftime('%d.%m.%Y') }}. <a href="/billing">Продлить</a></div>{% endif %}{% endif %}
+{% if not admin and (p.startswith('/settings') or p.startswith('/billing') or p.startswith('/cameras/new') or p.startswith('/cameras/import')) %}<div class="pill mmore"><a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">Настройки</a><a href="/billing" class="{{ 'on' if p.startswith('/billing') }}">Подписка</a><a href="/cameras/new" class="{{ 'on' if p.startswith('/cameras/new') }}">Добавить камеру</a><a href="/cameras/import" class="{{ 'on' if p.startswith('/cameras/import') }}">Импорт с NVR</a></div>{% endif %}
 {% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}
 {% block content %}{% endblock %}
-</main></div>
-{% else %}<div class="auth-bg"></div><div class="auth">{% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}{% block auth %}{% endblock %}</div>{% endif %}
+</div></main></div>
+{% if not admin %}<nav class="mnav" aria-label="Меню">
+<a href="/app/overview" class="{{ 'on' if p == '/app/overview' }}">{{ ic('overview') }}Обзор</a>
+<a href="/app" class="{{ 'on' if p == '/app' }}">{{ ic('wall') }}Стена</a>
+<a href="/search" class="{{ 'on' if p.startswith('/search') }}">{{ ic('search') }}Поиск</a>
+<a href="/events" class="{{ 'on' if p.startswith('/events') }}">{{ ic('shield') }}Защита</a>
+<a href="/settings" class="{{ 'on' if p.startswith('/settings') or p.startswith('/billing') }}">{{ ic('settings') }}Ещё</a></nav>
+<script src="/static/tour.js?v=1" defer></script>{% endif %}
+{% else %}<div class="auth-bg"></div><div class="auth">{% if fl %}<div class="flash {{ fl[0] }}">{{ fl[1] }}</div>{% endif %}{% block auth %}{% endblock %}{{ prefs() }}</div>{% endif %}
 </body></html>

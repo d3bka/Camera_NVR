@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<h1>🤖 Умный поиск</h1>
+<h1>Умный поиск</h1>
 <p class="muted">Опишите словами, что ищете, и ИИ найдёт подходящие кадры со всех камер: «человек с телефоном», «красная машина», «человек в чёрной куртке», «грузовик у ворот».</p>
 <form class="search" method="get"><input name="q" value="{{ q }}" placeholder="Например: красная машина" autofocus>
 <select name="hours" style="width:auto">{% for h, t in [(1,'1 час'),(6,'6 часов'),(24,'24 часа')] %}<option value="{{ h }}" {{ 'selected' if hours == h }}>{{ t }}</option>{% endfor %}</select>

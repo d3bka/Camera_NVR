@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<h1>👑 Суперадмин — клиенты</h1>
+<h1>Суперадмин — клиенты</h1>
 <div class="cards">
 <div class="card"><b>{{ stats.tenants }}</b><span>Клиентов (активных {{ stats.active }})</span></div>
 <div class="card"><b>{{ stats.trial }}</b><span>На пробном периоде</span></div>
@@ -8,7 +8,7 @@
 <div class="card"><b style="color:var(--bad)">{{ stats.attacks }}</b><span>Атак за 24 ч</span></div>
 <div class="card"><b>{{ '{:,.0f}'.format(stats.revenue).replace(',', ' ') }}</b><span>Выручка за 30 дней, {{ settings.currency }}</span></div></div>
 <div class="pill" style="margin-bottom:12px">
-{% for k, n in [('', 'Все'), ('soon', '⏳ Скоро заканчиваются'), ('expired', '⛔️ Просрочены'), ('trial', '🆓 Пробные'), ('paid', '💳 Платные')] %}<a href="?f={{ k }}" class="{{ 'on' if f == k }}">{{ n }}</a>{% endfor %}</div>
+{% for k, n in [('', 'Все'), ('soon', 'Скоро заканчиваются'), ('expired', 'Просрочены'), ('trial', '🆓 Пробные'), ('paid', '💳 Платные')] %}<a href="?f={{ k }}" class="{{ 'on' if f == k }}">{{ n }}</a>{% endfor %}</div>
 <table><tr><th>Клиент</th><th>Контакты</th><th>Тариф</th><th>Подписка до</th><th>Осталось</th><th>Камеры</th><th></th></tr>
 {% for t, email, total, online in rows %}<tr>
 <td><a href="/admin/tenants/{{ t.id }}"><b>{{ t.name }}</b></a><br><span class="small muted">с {{ t.created_at.strftime('%d.%m.%Y') }}</span></td>

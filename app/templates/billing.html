@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}{% set t = user.tenant %}
-<h1>💳 Подписка</h1>
+<h1>Подписка</h1>
 <div class="cards">
 <div class="card"><b>{{ 'Пробный' if t.on_trial else (t.plan.name if t.plan else '—') }}</b><span>Текущий тариф</span></div>
 <div class="card"><b style="color:{{ 'var(--ok)' if t.is_active else 'var(--bad)' }}">{{ 'Активна' if t.is_active else 'Неактивна' }}</b><span>Статус</span></div>
@@ -10,7 +10,7 @@
 <div class="price">{{ '{:,.0f}'.format(p.price).replace(',', ' ') }} <span class="small muted">{{ settings.currency }} / {{ p.period_days }} дн.</span></div>
 <p class="muted small">{{ p.description }}</p>
 <ul class="small"><li>До {{ p.max_cameras }} камер</li><li>Мониторинг и Telegram-тревоги</li><li>Защита от взлома (IP, устройство, браузер)</li>
-<li>{{ '✅ ИИ-поиск по кадрам' if p.ai_enabled else '— ИИ-поиск' }}</li></ul>
+{% if p.ai_enabled %}<li>ИИ-поиск по кадрам</li>{% else %}<li class="no">ИИ-поиск</li>{% endif %}</ul>
 <form method="post" action="/billing/request"><input type="hidden" name="plan_id" value="{{ p.id }}"><button class="btn" style="width:100%">Выбрать</button></form></div>{% endfor %}</div>
 <p class="muted">После выбора тарифа администратор свяжется с вами для оплаты (Payme / Click / перевод / наличные) и активирует подписку.</p>
 {% if payments %}<h2>История оплат</h2><table><tr><th>Дата</th><th>Тариф</th><th>Сумма</th><th>Дней</th></tr>

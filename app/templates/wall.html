@@ -1,18 +1,19 @@
 {% extends "base.html" %}{% block title %}Видеостена · {{ settings.brand_name }}{% endblock %}{% block content %}
 <style>
-main:has(.wall){padding:0;display:flex;flex-direction:column;height:100vh}
-main:has(.wall)>.flash,main:has(.wall)>.banner{margin:6px 10px}
+main:has(.wall){padding:12px 12px 12px 0}.page:has(.wall){padding:0;display:flex;flex-direction:column;height:calc(100dvh - 24px);min-height:0;overflow:hidden;background:#000}
+.page:has(.wall)>.flash,.page:has(.wall)>.banner{margin:8px 10px}
+@media(max-width:780px){main:has(.wall){padding:0 8px 84px}.page:has(.wall){height:calc(100dvh - 150px)}}
 .pv{position:absolute;inset:0}.pv video,.pv img.mj{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}.wgrid.one .pv video,.wgrid.one .pv img.mj{object-fit:contain}
-body.wide .side{display:none}
+body.wide .side{display:none}body.wide .layout{grid-template-columns:1fr}body.wide main:has(.wall){padding:0}body.wide .page:has(.wall){height:100dvh;border-radius:0}
 .wall{display:flex;flex-direction:column;flex:1;min-height:0;background:#000}
 .wall:fullscreen .wbar{display:none}
-.wbar{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-.wbar select{width:auto;padding:5px 8px;background:var(--bg)}
+.wbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.wbar select{width:auto;min-height:36px;padding:0 10px;background:var(--hov);border-color:transparent}
 .wbar .st{font-size:13px;color:var(--mut);white-space:nowrap}.wbar .st b{color:var(--text)}
-.lay{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px}
-.lay button,.ib{background:none;border:0;color:var(--mut);padding:5px 7px;border-radius:7px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px}
+.lay{display:inline-flex;background:var(--hov);border-radius:10px;padding:3px;gap:2px}
+.lay button,.ib{background:none;border:0;color:var(--mut);min-height:32px;padding:0 8px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:13px}
 .lay button:hover,.ib:hover{color:var(--text);background:var(--panel2)}
-.lay button.on{background:var(--acc);color:#fff}
+.lay button.on{background:var(--fill);color:#fff}
 .lay i{display:grid;width:16px;height:16px;gap:1.5px;grid-template-columns:repeat(var(--k),1fr)}
 .lay i b{background:currentColor;border-radius:1px;opacity:.9}
 .pg{display:inline-flex;align-items:center;gap:2px;font-size:13px;color:var(--mut)}
@@ -21,7 +22,7 @@ body.wide .side{display:none}
 .cell:hover{outline:2px solid var(--acc);z-index:1}
 .cell video{object-fit:cover;background:transparent}
 .wgrid.one .cell{cursor:zoom-out}.wgrid.one .cell video{object-fit:contain}.wgrid.one .cell{background-size:contain}
-.cell .nm{position:absolute;left:0;top:0;right:0;padding:4px 8px;font-size:12px;background:linear-gradient(#000b,transparent);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.cell .nm{color:#fff;position:absolute;left:0;top:0;right:0;padding:4px 8px;font-size:12px;background:linear-gradient(#000b,transparent);display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .cell .nm small{color:#9aa3bf}
 .cell.wait .lvb{background:#64748bcc}.cell.nov .lvb{background:#f59e0bcc}
 .cell .lvb{position:absolute;right:6px;top:5px;font-size:10px;font-weight:800;letter-spacing:.06em;color:#fff;background:#ff3b5ccc;padding:0 5px;border-radius:4px;pointer-events:none}
@@ -40,7 +41,7 @@ body.wide .side{display:none}
 <div class="wall" id="wall">
 <div class="wbar">
 <button class="ib wide-b" id="wideB" title="Скрыть/показать меню">☰</button>
-<select id="grp"><option value="">🏢 Все объекты</option>{% for g, cs in groups.items() %}<option value="{{ g }}" {{ 'selected' if g == group }}>{{ g }} ({{ cs|length }})</option>{% endfor %}</select>
+<select id="grp"><option value="">Все объекты</option>{% for g, cs in groups.items() %}<option value="{{ g }}" {{ 'selected' if g == group }}>{{ g }} ({{ cs|length }})</option>{% endfor %}</select>
 <span class="st" id="st"></span>
 <span class="lay" id="lay"></span>
 <span class="pg"><button class="ib" id="prev" title="Предыдущая страница (←)">◀</button><span id="pgn"></span><button class="ib" id="next" title="Следующая страница (→)">▶</button></span>
@@ -100,7 +101,7 @@ function draw(){
   lay.querySelectorAll('button').forEach(b=>b.classList.toggle('on',!one&&+b.dataset.k===n));
   document.getElementById('pgn').textContent=one?'—':(page+1)+' / '+pages;
   const on=L.filter(c=>c.status==='online').length, off=L.filter(c=>c.status==='offline').length;
-  document.getElementById('st').innerHTML='<b>'+L.length+'</b> камер · 🟢 '+on+(off?' · 🔴 <b style="color:var(--bad)">'+off+'</b>':'');
+  document.getElementById('st').innerHTML='<b>'+L.length+'</b> камер · <i class="dot online"></i>'+on+(off?' · <i class="dot offline"></i><b style="color:var(--bad)">'+off+'</b>':'');
 }
 function go(d){const L=list(),per=n*n,pages=Math.max(1,Math.ceil(L.length/per));focus=null;page=(page+d+pages)%pages;draw()}
 document.getElementById('prev').onclick=()=>go(-1);document.getElementById('next').onclick=()=>go(1);

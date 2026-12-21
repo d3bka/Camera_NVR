@@ -1,22 +1,22 @@
 {% extends "base.html" %}{% block content %}
-<h1>📥 Импорт камер с регистратора (NVR / DVR)</h1>
+<h1>Импорт камер с регистратора (NVR / DVR)</h1>
 {% if not job %}
 <p class="muted">Укажите регистратор один раз, и мы сами получим список всех его каналов с названиями. Поддерживаются Hikvision/HiWatch (ISAPI), Dahua/Imou (CGI) и любые устройства с ONVIF.</p>
 <form class="f" method="post" action="/cameras/import/scan">
 <div class="step-h" style="margin-top:0"><i>1</i>Регистратор</div>
 <div class="row"><div><label>Марка</label><select name="vendor"><option value="auto">Определить автоматически</option><option value="hikvision">Hikvision / HiWatch / EZVIZ</option><option value="dahua">Dahua / Imou / Amcrest</option><option value="onvif">Другая (ONVIF)</option></select></div>
 <div><label>Группа / объект</label><input name="group" placeholder="Филиал Юнусабад"></div></div>
-<label>Подключение</label><select name="agent_id"><option value="">🌐 Напрямую через интернет</option>{% for a in agents %}<option value="{{ a.id }}">🏠 Через агента «{{ a.name }}» ({{ a.status }})</option>{% endfor %}</select>
+<label>Подключение</label><select name="agent_id"><option value="">Напрямую через интернет</option>{% for a in agents %}<option value="{{ a.id }}">Через агента «{{ a.name }}» ({{ a.status }})</option>{% endfor %}</select>
 <div class="step-h"><i>2</i>Адрес и доступ</div>
 <div class="row3"><div><label>IP / домен NVR</label><input name="host" required placeholder="192.168.1.100 или nvr.ddns.net"></div>
 <div><label>HTTP порт</label><input name="http_port" type="number" value="80"></div><div><label>RTSP порт</label><input name="rtsp_port" type="number" value="554"></div></div>
 <div class="row"><div><label>Логин NVR</label><input name="username" value="admin" autocomplete="off"></div><div><label>Пароль NVR</label><input name="password" type="password" autocomplete="new-password"></div></div>
 <label>Код шифрования видео <span class="muted">(только если в Hikvision включено «Шифрование потока»; это код подтверждения с наклейки NVR)</span></label><input name="stream_key" autocomplete="off" placeholder="необязательно, например ABCDEF">
 <p class="small muted">Для ONVIF на Hikvision включите ONVIF и создайте ONVIF-пользователя в настройках регистратора.</p>
-<p><button class="btn">🔎 Найти каналы</button> <a class="btn sec" href="/app">Отмена</a></p></form>
+<p><button class="btn">Найти каналы</button> <a class="btn sec" href="/app">Отмена</a></p></form>
 {% elif job.status != 'done' %}
-<div class="card">{% if timeout %}<h2 style="margin-top:0">⚠️ Агент не ответил</h2><p class="muted">Проверьте, что агент запущен и обновлён до версии 1.1 или новее. Затем <a href="/cameras/import">повторите</a>.</p>
-{% else %}<h2 style="margin-top:0">⏳ Агент опрашивает регистратор {{ job.params.host }}…</h2><p class="muted">Обычно 5–15 секунд. Страница обновится сама.</p><meta http-equiv="refresh" content="3">{% endif %}</div>
+<div class="card">{% if timeout %}<h2 style="margin-top:0">Агент не ответил</h2><p class="muted">Проверьте, что агент запущен и обновлён до версии 1.1 или новее. Затем <a href="/cameras/import">повторите</a>.</p>
+{% else %}<h2 style="margin-top:0">Агент опрашивает регистратор {{ job.params.host }}…</h2><p class="muted">Обычно 5–15 секунд. Страница обновится сама.</p><meta http-equiv="refresh" content="3">{% endif %}</div>
 {% elif not job.result.ok %}
 <div class="flash err">{{ job.result.error }}</div><p><a class="btn" href="/cameras/import">← Попробовать снова</a></p>
 {% else %}{% set chans = job.result.channels %}
@@ -25,7 +25,7 @@
 <br><span class="small muted">Камер в аккаунте: {{ count }} из {{ user.tenant.max_cameras }}</span></div>
 <div style="display:flex;gap:8px"><button type="button" class="btn sec sm" onclick="document.querySelectorAll('.chk:not(:disabled)').forEach(c=>c.checked=true)">Выбрать все</button>
 <button type="button" class="btn sec sm" onclick="document.querySelectorAll('.chk').forEach(c=>c.checked=false)">Снять все</button>
-<button class="btn">📥 Импортировать выбранные</button></div></div>
+<button class="btn">Импортировать выбранные</button></div></div>
 <table><tr><th style="width:40px"></th><th>Канал</th><th>Название (можно изменить)</th><th>RTSP-путь</th><th>Статус в NVR</th></tr>
 {% for c in chans %}{% set dup = c.rtsp_path in existing %}<tr>
 <td><input type="checkbox" class="chk" name="ch" value="{{ c.ch }}" {{ 'disabled' if dup else ('checked' if c.online != false) }}></td>

@@ -183,8 +183,11 @@ async def dashboard(request: Request, group: str = "", status: str = "", live: i
 
     tg = (await s.execute(select(func.count(TelegramChat.id)).where(TelegramChat.tenant_id == user.tenant_id))).scalar()
     protected = any(c.last_snapshot for c in cams) or stats["alerts"] > 0
+    stats["unknown"] = stats["total"] - stats["online"] - stats["offline"]
+    recent = (await s.execute(select(Event).where(Event.tenant_id == user.tenant_id, Event.kind.in_(SECURITY_KINDS[:-1]))
+                              .order_by(Event.created_at.desc()).limit(4))).scalars().all()
     return render(request, "dashboard.html", user=user, cams=shown, groups=groups, group=group, status=status,
-                  tg=tg, protected=protected,
+                  tg=tg, protected=protected, recent=recent,
                   stats=stats, live=bool(live and settings.live_url))
 
 

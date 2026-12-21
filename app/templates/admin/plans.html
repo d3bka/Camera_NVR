@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% block content %}
-<h1>📦 Тарифы</h1>
+<h1>Тарифы</h1>
 <div class="plans">{% for p in plans + [None] %}<form class="plan" method="post" action="/admin/plans/save"><input type="hidden" name="id" value="{{ p.id if p else '' }}">
 <label>Название</label><input name="name" value="{{ p.name if p else '' }}" placeholder="Новый тариф" required>
 <div class="row"><div><label>Камер</label><input name="max_cameras" type="number" value="{{ p.max_cameras if p else 16 }}"></div>
@@ -8,7 +8,7 @@
 <label>Описание</label><input name="description" value="{{ p.description if p else '' }}">
 <label><input type="checkbox" name="ai_enabled" {{ 'checked' if p and p.ai_enabled }}> ИИ-поиск</label>
 <label><input type="checkbox" name="is_active" {{ 'checked' if not p or p.is_active }}> Показывать клиентам</label>
-<p><button class="btn sm">{{ 'Сохранить' if p else '➕ Добавить тариф' }}</button></p></form>{% endfor %}</div>
+<p><button class="btn sm">{{ 'Сохранить' if p else 'Добавить тариф' }}</button></p></form>{% endfor %}</div>
 <p class="muted small">Пробный период: {{ settings.trial_days }} дней, до {{ settings.trial_max_cameras }} камер, ИИ включён (меняется в .env: TRIAL_DAYS, TRIAL_MAX_CAMERAS).</p>
 <h2>Сменить пароль суперадмина</h2>
 <form class="f" method="post" action="/admin/password" style="display:flex;gap:8px"><input name="password" type="password" minlength="8" placeholder="Новый пароль" required><button class="btn">Сменить</button></form>

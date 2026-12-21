@@ -1,48 +1,74 @@
-{% extends "base.html" %}{% block content %}{% set t = user.tenant %}
-<div class="topbar">
-<div class="q"><input id="q" placeholder="Поиск камеры по названию или объекту…" autocomplete="off"></div>
-<div class="pill">
-<a href="?group={{ group|urlencode }}" class="{{ 'on' if not status }}">Все <b>{{ stats.total }}</b></a>
-<a href="?group={{ group|urlencode }}&status=online" class="{{ 'on' if status == 'online' }}">🟢 {{ stats.online }}</a>
-<a href="?group={{ group|urlencode }}&status=offline" class="{{ 'on' if status == 'offline' }}">🔴 {{ stats.offline }}</a></div>
-<select id="size" style="width:auto;padding:6px 8px" title="Размер плиток"><option value="320px">▣ Крупно</option><option value="220px" selected>▦ Средне</option><option value="140px">▩ Мелко</option><option value="90px">⣿ 400+</option></select>
-<a class="btn sm" href="/app{{ '?group=' ~ group|urlencode if group }}">📺 Видеостена</a>
-<a class="btn sm" href="/cameras/new">➕ Камера</a><a class="btn sm sec" href="/cameras/import">📥 Импорт с NVR</a>
-<span style="flex:1"></span>
-{% if not tg %}<a class="chip warn" href="/settings">📲 Telegram не подключён</a>{% else %}<span class="chip ok">📲 Telegram подключён</span>{% endif %}
-<a class="chip {{ 'bad' if not t.is_active else 'warn' if t.days_left < 4 else '' }}" href="/billing">{{ '🆓 Пробный' if t.on_trial else '💳 ' ~ (t.plan.name if t.plan else '') }} · {{ [t.days_left, 0]|max }} дн.</a>
-</div>
+{% extends "base.html" %}{% from "_ic.html" import ic %}{% block title %}Обзор · {{ settings.brand_name }}{% endblock %}{% block content %}{% set t = user.tenant %}
+{% set kind_names = {'bruteforce':'Подбор пароля','login_failed':'Неверный пароль','unknown_access':'Чужой доступ','camera_alarm':'Тревога камеры'} %}
+<div class="oh"><div><h1>Обзор</h1><p><span data-raw>{{ t.name }}</span> · {{ 'Пробный период' if t.on_trial else (t.plan.name if t.plan else 'Подписка') }}, осталось {{ [t.days_left, 0]|max }} дн.</p></div>
+<div class="acts"><a class="btn" id="b-add" href="/cameras/new">{{ ic('add') }}Добавить камеру</a><a class="btn sec" href="/cameras/import">{{ ic('import') }}Импорт с NVR</a></div></div>
 
-{% if not stats.total or not tg or not protected %}
-<div class="onb">
-<a href="/cameras/new" class="{{ 'done' if stats.total }}"><i>{{ '✅' if stats.total else '①' }}</i><b>Добавьте камеры</b><span>IP камеры или регистратора, логин и пароль. NVR на N каналов — одним шагом.</span></a>
-<a href="/settings" class="{{ 'done' if tg }}"><i>{{ '✅' if tg else '②' }}</i><b>Подключите Telegram</b><span>Одна кнопка: тревоги придут вам и охране.</span></a>
-<a href="{{ '/cameras/' ~ cams[0].id if cams else '/cameras/new' }}" class="{{ 'done' if protected }}"><i>{{ '✅' if protected else '③' }}</i><b>Включите защиту</b><span>Шлюз, syslog и тревоги камер: увидите, кто подбирает пароль.</span></a>
-</div>{% endif %}
+{% set road = [
+ (stats.total > 0, 'Добавьте камеры', 'IP, логин и пароль. Регистратор на N каналов одним шагом', '/cameras/new'),
+ (tg > 0, 'Подключите Telegram', 'Тревоги придут вам и охране за 5 секунд', '/settings'),
+ (protected, 'Включите защиту', 'Шлюз и журнал камер: увидите, кто подбирает пароль', '/cameras/' ~ cams[0].id if cams else '/cameras/new'),
+ (t.ip_allowlist != '', 'Укажите доверенные IP', 'Вход с любого другого адреса сразу станет тревогой', '/settings'),
+] %}
+{% set left = road|rejectattr(0)|list|length %}
+{% if left %}{% set ns = namespace(now=-1) %}{% for x in road %}{% if not x[0] and ns.now < 0 %}{% set ns.now = loop.index0 %}{% endif %}{% endfor %}
+<section class="road" id="road"><h2>До полной защиты: {{ left }} {{ 'шаг' if left == 1 else 'шага' }}</h2><p>Пройдите по порядку, это займёт 10 минут.</p>
+<ol style="--n:{{ road|length }}">{% for ok, n, d, href in road %}<li class="{{ 'ok' if ok else 'now' if loop.index0 == ns.now }}" data-ok="{{ 1 if ok else 0 }}"><a href="{{ href }}"><span class="m">{% if ok %}<svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="m4.500 10.500 3.700 3.700 7.300-8"/></svg>{% else %}{{ loop.index }}{% endif %}</span><b>{{ n }}</b><small>{{ 'Готово' if ok else d }}</small></a></li>{% endfor %}</ol></section>
+{% else %}<div hidden id="road">{% for ok, n, d, href in road %}<li data-ok="1"><a href="{{ href }}"><b>{{ n }}</b></a></li>{% endfor %}</div>{% endif %}
 
-<div class="cards">
-<div class="card"><b>{{ stats.total }}</b><span>Всего камер</span></div>
-<div class="card"><b style="color:var(--ok)">{{ stats.online }}</b><span>Работают</span></div>
-<a class="card" href="?status=offline" style="color:inherit;text-decoration:none"><b style="color:var(--bad)">{{ stats.offline }}</b><span>Не работают →</span></a>
-<a class="card" href="/events" style="color:inherit;text-decoration:none"><b style="color:var(--warn)">{{ stats.alerts }}</b><span>Атак за 24 ч →</span></a></div>
+{% if stats.total %}
+{% set C = 452.39 %}{% set segs = [('online', stats.online, 'var(--okb)', 'Работают', 'Видео и кадры идут'), ('offline', stats.offline, 'var(--badb)', 'Не работают', 'Нет связи, пришла тревога'), ('unknown', stats.unknown, 'var(--wait)', 'Проверяются', 'Первая проверка идёт')] %}
+<div class="ov"><div class="pie" id="pie"><svg viewBox="0 0 200 200" role="img" aria-label="Работают {{ stats.online }} из {{ stats.total }}">
+<circle class="bg" cx="100" cy="100" r="72"/>
+{% set ns2 = namespace(off=0) %}{% for k, n, c, h, d in segs %}{% if n %}{% set len = C * n / stats.total %}
+<circle data-k="{{ k }}" cx="100" cy="100" r="72" stroke="{{ c }}" stroke-dasharray="{{ '%.2f'|format([len - (2 if segs|selectattr(1)|list|length > 1 else 0), 0.1]|max) }} {{ C }}" stroke-dashoffset="{{ '%.2f'|format(-ns2.off) }}"/>
+{% set ns2.off = ns2.off + len %}{% endif %}{% endfor %}</svg>
+<div class="mid"><b>{{ stats.online }}<span style="font-size:.45em;color:var(--soft);margin:0">/{{ stats.total }}</span></b><span>камер работают</span></div></div>
+<div class="legend" id="legend">{% for k, n, c, h, d in segs %}{% if n or k != 'unknown' %}
+<a href="/app/overview?status={{ k }}#cams" data-k="{{ k }}" style="--c:{{ c }}"><i></i><span><em>{{ h }}</em><small>{{ d }}</small></span><b>{{ n }}</b>{{ ic('go') }}</a>{% endif %}{% endfor %}
+</div></div>
+{% else %}
+<div class="empty"><b>Здесь появятся ваши камеры</b><span>Добавьте первую камеру или сразу весь регистратор. Проверка начнётся через 30 секунд.</span>
+<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px"><a class="btn" href="/cameras/new">Добавить камеру</a><a class="btn sec" href="/cameras/import">Импорт с NVR</a></div></div>
+{% endif %}
 
-<div class="top" style="margin-bottom:10px"><h1 style="font-size:18px">📺 {{ group or 'Все камеры' }} <span class="muted small">{{ cams|length }}</span></h1></div>
-{% if not cams and stats.total %}<p class="muted">Нет камер по этому фильтру.</p>{% endif %}
+<div class="strip" id="strip">
+<a href="/events" class="{{ 'bad' if stats.alerts else 'ok' }}"><small>{{ ic('shield') }}Атак за 24 часа</small><b>{{ stats.alerts }}</b></a>
+<a href="/settings" class="{{ 'ok' if tg else 'warn' }}"><small>{{ ic('tg') }}Telegram</small><b>{{ 'Подключён' if tg else 'Не подключён' }}</b></a>
+<a href="/billing" class="{{ 'bad' if not t.is_active else 'warn' if t.days_left < 4 else '' }}"><small>{{ ic('clock') }}{{ 'Пробный период' if t.on_trial else 'Подписка' }}</small><b>{{ [t.days_left, 0]|max }} дн.</b></a>
+<a href="/app"><small>{{ ic('obj') }}Объекты</small><b>{{ groups|length }}</b></a></div>
+
+{% if recent %}<div class="sh"><h2>Последние атаки</h2><a href="/events">Все события</a></div>
+<div class="evl">{% for e in recent %}<a href="/events"><span class="tag {{ e.severity }}">{{ kind_names.get(e.kind, e.kind) }}</span><span><b>{{ e.camera.name if e.camera else '' }}</b> <small>{% if e.ip %}<span data-raw>{{ e.ip }}</span>{% endif %} {{ e.country }}</small></span><time class="lt" data-t="{{ e.created_at.timestamp()|int }}">{{ e.created_at.strftime('%d.%m %H:%M') }}</time></a>{% endfor %}</div>{% endif %}
+
+{% if stats.total %}
+<div class="sh" id="cams"><h2>{{ group or 'Все камеры' }} <span class="muted">{{ cams|length }}</span></h2>
+<div class="pill"><a href="?group={{ group|urlencode }}#cams" class="{{ 'on' if not status }}">Все</a>
+<a href="?group={{ group|urlencode }}&status=online#cams" class="{{ 'on' if status == 'online' }}"><i class="dot online"></i>{{ stats.online }}</a>
+<a href="?group={{ group|urlencode }}&status=offline#cams" class="{{ 'on' if status == 'offline' }}"><i class="dot offline"></i>{{ stats.offline }}</a></div></div>
+<div class="topbar"><div class="q">{{ ic('search') }}<input id="q" placeholder="Поиск камеры по названию или объекту" autocomplete="off" aria-label="Поиск камеры"></div>
+<select id="size" aria-label="Размер плиток"><option value="320px">Крупно</option><option value="220px" selected>Средне</option><option value="140px">Мелко</option><option value="90px">400+</option></select>
+<a class="btn sec sm" href="?{{ 'group=' ~ group|urlencode ~ '&' if group }}live=1#cams">Живое видео</a></div>
+{% if not cams %}<p class="muted">Нет камер по этому фильтру.</p>{% endif %}
 <div class="grid" id="grid">
-{% for c in cams %}<a class="tile {{ c.status }}" href="/cameras/{{ c.id }}" data-name="{{ (c.name ~ ' ' ~ c.group)|lower }}" title="{{ c.name }} — {{ c.host }}">
+{% for c in cams %}<a class="tile {{ c.status }}" href="/cameras/{{ c.id }}" data-name="{{ (c.name ~ ' ' ~ c.group)|lower }}" title="{{ c.name }} · {{ c.host }}">
 {% if live and loop.index <= 16 and c.status == 'online' %}<div class="lv" data-id="{{ c.id }}" style="width:100%;height:100%"></div>{% else %}<img loading="lazy" src="{{ '/media/' ~ c.last_snapshot if c.last_snapshot else '/static/nosignal.svg' }}" alt="">{% endif %}
 {% if c.status == 'offline' %}<div class="off">НЕТ СВЯЗИ</div>{% elif c.status == 'online' %}<span class="rec">REC</span>{% endif %}
-<div class="hov"><span>Открыть →</span></div>
-<div class="cap"><span><i class="dot {{ c.status }}"></i>{{ c.name }}</span><span class="muted">{{ c.group }}</span></div></a>{% endfor %}
-</div>
+<div class="hov"><span>Открыть</span></div>
+<div class="cap"><span data-raw><i class="dot {{ c.status }}"></i>{{ c.name }}</span><span class="muted" data-raw>{{ c.group }}</span></div></a>{% endfor %}
+</div>{% endif %}
 <script>
-const g=document.getElementById('grid'),sz=document.getElementById('size'),q=document.getElementById('q');
-sz.value=localStorage.tile||'220px';g.style.setProperty('--tile',sz.value);
-sz.onchange=()=>{localStorage.tile=sz.value;g.style.setProperty('--tile',sz.value)};
+(()=>{const $=s=>document.querySelector(s),g=$('#grid'),sz=$('#size'),q=$('#q');
+document.querySelectorAll('.lt').forEach(e=>{const d=new Date(e.dataset.t*1000);e.textContent=d.toLocaleString(document.documentElement.lang=='uz'?'uz-Latn-UZ':'ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})});
+const pie=$('#pie svg');if(pie){const set=k=>{pie.classList.toggle('dim',!!k);pie.querySelectorAll('[data-k]').forEach(c=>c.classList.toggle('hot',c.dataset.k==k));document.querySelectorAll('#legend a').forEach(a=>a.classList.toggle('hot',a.dataset.k==k))};
+document.querySelectorAll('#legend a,#pie [data-k]').forEach(a=>{a.addEventListener('mouseenter',()=>set(a.dataset.k));a.addEventListener('mouseleave',()=>set(''))});
+const cs=[...pie.querySelectorAll('[data-k]')],full=cs.map(c=>c.getAttribute('stroke-dasharray'));cs.forEach(c=>c.setAttribute('stroke-dasharray','0 452.39'));requestAnimationFrame(()=>requestAnimationFrame(()=>cs.forEach((c,i)=>c.setAttribute('stroke-dasharray',full[i]))))}
+if(!g)return;let v='220px';try{v=localStorage.tile||v}catch{}sz.value=v;g.style.setProperty('--tile',v);
+sz.onchange=()=>{try{localStorage.tile=sz.value}catch{}g.style.setProperty('--tile',sz.value)};
 q.oninput=()=>{const v=q.value.toLowerCase().trim();g.querySelectorAll('.tile').forEach(t=>t.style.display=!v||t.dataset.name.includes(v)?'':'none')};
-addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==q){e.preventDefault();q.focus()}});
-{% if not live %}setInterval(()=>{if(!q.value)location.reload()},60000);{% endif %}
-</script>{% if live %}<p class="small muted">Живое видео показывается для первых 16 камер страницы. Выберите объект слева.</p>
+addEventListener('keydown',e=>{if(e.key=='/'&&document.activeElement!==q){e.preventDefault();q.focus()}});
+{% if not live %}setInterval(()=>{if(!q.value&&!document.querySelector('#tour[open]'))location.reload()},60000);{% endif %}
+})();
+</script>{% if live %}<p class="small muted" style="margin-top:12px">Живое видео показывается для первых 16 камер страницы.</p>
 <script type="module">import '/live/video-stream.js';
 document.querySelectorAll('.lv').forEach(d=>{const v=document.createElement('video-stream');v.mode='mse';v.style.cssText='width:100%;height:100%;display:block';v.src=new URL('/live/ws/'+d.dataset.id,location.href);d.appendChild(v)});</script>{% endif %}
 {% endblock %}

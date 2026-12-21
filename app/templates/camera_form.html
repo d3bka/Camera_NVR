@@ -8,9 +8,9 @@
 <label>Марка (пресет RTSP)</label>
 <select name="vendor" id="vendor">{% for k, v in vendors.items() %}<option value="{{ k }}" data-path="{{ v.path }}" {{ 'selected' if cam and cam.vendor == k }}>{{ v.name }}</option>{% endfor %}</select>
 <label>Подключение</label>
-<select name="agent_id"><option value="">🌐 Напрямую через интернет (белый IP / проброс портов / DDNS)</option>
-{% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if cam and cam.agent_id == a.id }}>🏠 Через агента «{{ a.name }}» (локальная сеть)</option>{% endfor %}</select>
-<p class="small muted">🌐 <b>Напрямую</b>: на роутере пробросьте RTSP-порт (обычно 554) и, если нужен веб-интерфейс, HTTP-порт (80) на IP камеры/NVR. В поле «Адрес» укажите белый IP или DDNS роутера и внешний порт. 🏠 <b>Через агента</b>: проброс не нужен, живое видео и снимки идут через защищённый туннель агента.</p>
+<select name="agent_id"><option value="">Напрямую через интернет (белый IP / проброс портов / DDNS)</option>
+{% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if cam and cam.agent_id == a.id }}>Через агента «{{ a.name }}» (локальная сеть)</option>{% endfor %}</select>
+<p class="small muted"><b>Напрямую</b>: на роутере пробросьте RTSP-порт (обычно 554) и, если нужен веб-интерфейс, HTTP-порт (80) на IP камеры/NVR. В поле «Адрес» укажите белый IP или DDNS роутера и внешний порт. <b>Через агента</b>: проброс не нужен, живое видео и снимки идут через защищённый туннель агента.</p>
 {% if not agents %}<p class="small muted">Камеры без белого IP? Создайте агента в <a href="/settings#agents">Настройках</a>.</p>{% endif %}
 <div class="step-h"><i>3</i>Адрес и доступ</div>
 <div class="row3"><div><label>IP / домен</label><input name="host" value="{{ cam.host if cam else '' }}" placeholder="203.0.113.10 или cam.ddns.net" required></div>
@@ -26,7 +26,7 @@
 <label>IP-адрес, с которого приходят логи (syslog), если отличается</label><input name="syslog_ip" value="{{ cam.syslog_ip if cam else '' }}" placeholder="необязательно">
 <label><input type="checkbox" name="enabled" {{ 'checked' if not cam or cam.enabled }}> Мониторинг включён</label>
 <div class="test" id="testbox"></div>
-<p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">💾 Сохранить</button> <button type="button" class="btn sec" id="testbtn">🔌 Проверить подключение</button> <a class="btn sec" href="/app">Отмена</a></p></form>
+<p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">Сохранить</button> <button type="button" class="btn sec" id="testbtn">Проверить подключение</button> <a class="btn sec" href="/app">Отмена</a></p></form>
 {% if cam %}<form method="post" action="/cameras/{{ cam.id }}/delete" onsubmit="return confirm('Удалить камеру?')" style="margin-top:12px"><button class="btn red sm">Удалить камеру</button></form>{% endif %}
 <script>
 const v=document.getElementById('vendor'),p=document.getElementById('rtsp_path');

@@ -6,7 +6,7 @@
 <div class="card"><b>{{ cams|length }} / {{ t.max_cameras }}</b><span>Камер</span></div>
 <div class="card"><b>{{ t.phone or '—' }}</b><span>Телефон</span></div></div>
 <div class="row" style="align-items:start">
-<form class="f" method="post" action="/admin/tenants/{{ t.id }}/pay"><h2 style="margin-top:0">💳 Принять оплату / продлить</h2>
+<form class="f" method="post" action="/admin/tenants/{{ t.id }}/pay"><h2 style="margin-top:0">Принять оплату / продлить</h2>
 <label>Тариф</label><select name="plan_id">{% for p in plans %}<option value="{{ p.id }}" {{ 'selected' if t.plan_id == p.id }}>{{ p.name }} — {{ '{:,.0f}'.format(p.price).replace(',', ' ') }} {{ settings.currency }} / {{ p.period_days }} дн., до {{ p.max_cameras }} камер</option>{% endfor %}</select>
 <div class="row"><div><label>Периодов (месяцев)</label><input name="months" type="number" value="1" min="1" max="36"></div>
 <div><label>Сумма (пусто = по тарифу)</label><input name="amount"></div></div>

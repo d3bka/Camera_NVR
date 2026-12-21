@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block content %}{% set t = user.tenant %}
-<h1>⚙️ Настройки</h1>
-<h2>📲 Telegram-уведомления</h2>
+<h1>Настройки</h1>
+<h2>Telegram-уведомления</h2>
 <div class="card"><p>Бот присылает: какая камера перестала работать, кто и откуда пытается взломать камеру (IP, страна, провайдер, устройство, ОС, браузер), а также напоминания о подписке.</p>
 {% if bot_username %}<p><a class="btn" target="_blank" href="https://t.me/{{ bot_username }}?start={{ t.tg_link_code }}">Подключить Telegram</a>
 <span class="muted small">или добавьте @{{ bot_username }} в группу и отправьте <code>/start {{ t.tg_link_code }}</code></span></p>
@@ -8,7 +8,7 @@
 {% if chats %}<table><tr><th>Подключённые чаты</th><th></th></tr>{% for c in chats %}<tr><td>{{ c.title }} <span class="muted small">{{ c.chat_id }}</span></td>
 <td class="right"><form method="post" action="/settings/telegram/{{ c.id }}/delete"><button class="btn sec sm">Отключить</button></form></td></tr>{% endfor %}</table>{% endif %}</div>
 
-<h2 id="agents">🏠 Агенты (камеры без белого IP)</h2>
+<h2 id="agents">Агенты (камеры без белого IP)</h2>
 <div class="card"><p class="small">Агент — маленькая программа на любом компьютере/мини-ПК/сервере в локальной сети объекта. Он сам проверяет камеры, делает кадры, принимает журналы камер (syslog) и отправляет всё сюда. Проброс портов не нужен.</p>
 {% if agents %}<table><tr><th>Агент</th><th>Статус</th><th>Установка</th><th></th></tr>{% for a in agents %}<tr>
 <td>{{ a.name }}<br><span class="small muted">{{ a.last_ip }} {{ a.version }}</span></td>
@@ -18,7 +18,7 @@
 <td><form method="post" action="/agents/{{ a.id }}/delete" onsubmit="return confirm('Удалить агента?')"><button class="btn sec sm">✕</button></form></td></tr>{% endfor %}</table>{% endif %}
 <form method="post" action="/agents/new" style="display:flex;gap:8px;margin-top:10px"><input name="name" placeholder="Название (напр. Офис Чиланзар)" required><button class="btn">Создать агента</button></form></div>
 
-<h2>🛡 Доверенные IP</h2>
+<h2>Доверенные IP</h2>
 <form class="f" method="post" action="/settings">
 <label>Компания</label><input name="company" value="{{ t.name }}">
 <label>Телефон</label><input name="phone" value="{{ t.phone }}">
